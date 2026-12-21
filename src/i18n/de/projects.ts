@@ -377,6 +377,7 @@ export const PROJECTS: Record<string, string> = {
   "Only the owner or the admin can delete this package.":
     "Nur der Besitzer oder der Admin kann dieses Paket löschen.",
   "A package can have at most 500 pieces.": "Ein Paket kann höchstens 500 Möbel haben.",
+  "An account can have at most 50 packages.": "Ein Konto kann höchstens 50 Pakete haben.",
   "The model must be a GLB file.": "Das Modell muss eine GLB-Datei sein.",
   "The size must have x, y, and z in meters.": "Die Größe braucht x, y und z in Metern.",
   "The space of your account is full.": "Der Speicherplatz Ihres Kontos ist voll.",

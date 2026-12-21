@@ -193,8 +193,8 @@ interface Data {
   shares: ShareRecord[];
   sessions: SessionRecord[];
   plans: PlanRecord[];
-  /** The packages of the library. Data of an older server has none. */
-  library: PackageRecord[];
+  /** Only in the data of the first builds of the library: it moves to library/index.json. */
+  library?: PackageRecord[];
 }
 
 /** The defaults of the server. */
@@ -237,6 +237,8 @@ export const hashSecret = (secret: string) => createHash("sha256").update(secret
 const blobSize = (hash: string) => parseInt(hash.slice(hash.lastIndexOf("-") + 1), 36) || 0;
 
 const SCRYPT = { N: 16384, r: 8, p: 1 };
+/** The most own packages of an account. The admin has no limit for the packages for all. */
+const MAX_PACKAGES = 50;
 
 function scryptHash(password: string, salt: Buffer, N: number, r: number, p: number) {
   return new Promise<Buffer>((resolve, reject) =>
@@ -284,6 +286,12 @@ export class StoreError extends Error {
 export class Store {
   private data: Data;
   private persisted: string;
+  /**
+   * The packages of the library, in `library/index.json`. They are not in data.yaml, so that a
+   * large library does not make each save of the data slow.
+   */
+  private library: PackageRecord[];
+  private persistedLibrary: string;
   readonly options: StoreOptions;
 
   constructor(
@@ -310,9 +318,17 @@ export class Store {
       throw new Error(`The data in ${dir} is of a newer version (${version}). Update the server.`);
     const migrated = loaded !== null && version !== 2;
     this.data = loaded ? this.migrate(loaded as Data | OldData) : emptyData();
-    this.data.library ??= [];
+    const index = join(dir, "library", "index.json");
+    // The first builds of the library kept it in data.yaml: it moves to its own file.
+    const inData = this.data.library;
+    delete this.data.library;
+    this.library = existsSync(index)
+      ? (JSON.parse(readFileSync(index, "utf8")) as PackageRecord[])
+      : (inData ?? []);
     this.persisted = JSON.stringify(this.data);
-    if (fromJson || migrated) this.save();
+    this.persistedLibrary = JSON.stringify(this.library);
+    if (inData && !existsSync(index)) this.saveLibrary();
+    if (fromJson || migrated || inData) this.save();
     if (fromJson) renameSync(old, `${old}.old`);
   }
 
@@ -347,6 +363,16 @@ export class Store {
 
   private rollback(): void {
     this.data = JSON.parse(this.persisted) as Data;
+  }
+
+  private saveLibrary(): void {
+    try {
+      writeDurably(join(this.dir, "library", "index.json"), JSON.stringify(this.library));
+      this.persistedLibrary = JSON.stringify(this.library);
+    } catch (error) {
+      this.library = JSON.parse(this.persistedLibrary) as PackageRecord[];
+      throw error;
+    }
   }
 
   // ----- Accounts -----
@@ -440,11 +466,14 @@ export class Store {
     if (!this.account(id)) throw new StoreError(404, "The account does not exist.");
     for (const plan of this.data.plans) if (plan.owner === id) plan.owner = access.account!.id;
     for (const share of this.data.shares) if (share.maker === id) share.maker = access.account!.id;
-    for (const pack of this.data.library) if (pack.owner === id) pack.owner = access.account!.id;
     this.data.accounts = this.data.accounts.filter((a) => a.id !== id);
     this.data.sessions = this.data.sessions.filter((s) => s.account !== id);
     this.data.links = this.data.links.filter((l) => l.maker !== id && l.account !== id);
     this.save();
+    if (this.library.some((p) => p.owner === id)) {
+      for (const pack of this.library) if (pack.owner === id) pack.owner = access.account!.id;
+      this.saveLibrary();
+    }
   }
 
   private requireAdmin(access: Access): void {
@@ -476,7 +505,7 @@ export class Store {
       }
     }
     for (const hash of images) bytes += blobSize(hash);
-    for (const pack of this.data.library) {
+    for (const pack of this.library) {
       if (pack.owner === accountId) for (const item of pack.items) bytes += item.stored;
     }
     return bytes;
@@ -928,10 +957,14 @@ export class Store {
 
   // ----- The library of the furniture -----
 
-  /** The packages that the session sees: the ones for all, and the own ones. */
+  /**
+   * The packages that the session sees: the ones for all, and the own ones. A session of a share
+   * link without an account sees none: its plan has its own copy of each piece.
+   */
   packages(access: Access): PackageRecord[] {
     const me = access.account?.id;
-    return this.data.library.filter((p) => p.owner === null || (!!me && p.owner === me));
+    if (!me) return [];
+    return this.library.filter((p) => p.owner === null || p.owner === me);
   }
 
   /** True if the session can add furniture to the package, or delete it. */
@@ -946,6 +979,11 @@ export class Store {
     const account = access.account;
     if (!account) throw new StoreError(403, "Log in to add furniture.");
     if (shared === true) this.requireAdmin(access);
+    if (
+      shared !== true &&
+      this.library.filter((p) => p.owner === account.id).length >= MAX_PACKAGES
+    )
+      throw new StoreError(413, "An account can have at most 50 packages.");
     const pack: PackageRecord = {
       id: random(8),
       name: (typeof name === "string" ? name.trim().slice(0, 120) : "") || "Furniture",
@@ -953,13 +991,13 @@ export class Store {
       items: [],
       created: Date.now(),
     };
-    this.data.library.push(pack);
-    this.save();
+    this.library.push(pack);
+    this.saveLibrary();
     return pack;
   }
 
   private package(id: string): PackageRecord {
-    const pack = this.data.library.find((p) => p.id === id);
+    const pack = this.library.find((p) => p.id === id);
     if (!pack) throw new StoreError(404, "The package does not exist.");
     return pack;
   }
@@ -1029,7 +1067,7 @@ export class Store {
       writeDurably(`${base}.json`, data);
       if (thumbnail) writeDurably(`${base}.thumb`, thumbnail);
       pack.items.push(item);
-      this.save();
+      this.saveLibrary();
     } catch (error) {
       rmSync(`${base}.json`, { force: true });
       rmSync(`${base}.thumb`, { force: true });
@@ -1043,8 +1081,8 @@ export class Store {
     const pack = this.package(id);
     if (!this.canManage(access, pack))
       throw new StoreError(403, "Only the owner or the admin can delete this package.");
-    this.data.library = this.data.library.filter((p) => p.id !== id);
-    this.save();
+    this.library = this.library.filter((p) => p.id !== id);
+    this.saveLibrary();
     for (const item of pack.items) {
       rmSync(join(this.dir, "library", `${item.id}.json`), { force: true });
       rmSync(join(this.dir, "library", `${item.id}.thumb`), { force: true });
@@ -1063,7 +1101,9 @@ export class Store {
   /** The model and the symbol of a piece: JSON with two data URLs. */
   furnitureData(access: Access, itemId: string): string {
     const item = this.furniture(access, itemId);
-    return readFileSync(join(this.dir, "library", `${item.id}.json`), "utf8");
+    const file = join(this.dir, "library", `${item.id}.json`);
+    if (!existsSync(file)) throw new StoreError(404, "The furniture does not exist.");
+    return readFileSync(file, "utf8");
   }
 
   /** The picture of a piece as its type and its bytes, or null. */
@@ -1120,7 +1160,6 @@ function emptyData(): Data {
     shares: [],
     sessions: [],
     plans: [],
-    library: [],
   };
 }
 

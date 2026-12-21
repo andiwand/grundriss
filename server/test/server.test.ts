@@ -898,4 +898,53 @@ describe("the library of the furniture", () => {
     expect(mine).toHaveLength(1);
     expect(mine[0]).toMatchObject({ name: "Mine", shared: false, manage: true, owner: "Admin" });
   });
+  it("keeps the library in its own file, not in data.yaml, and moves an old one there", async () => {
+    const pack = await admin.call("library", { method: "POST", json: { name: "Own file" } });
+    await admin.call(`library/${pack.body.id}/items`, { method: "POST", json: piece("Lamp") });
+    const data = join(dir, "data");
+    expect(readFileSync(join(data, "data.yaml"), "utf8")).not.toContain("Own file");
+    const index = JSON.parse(readFileSync(join(data, "library", "index.json"), "utf8"));
+    expect(index.map((p: { name: string }) => p.name)).toContain("Own file");
+
+    // The first builds of the library kept it in data.yaml.
+    const old = join(dir, "old");
+    mkdirSync(old);
+    const yaml = readFileSync(join(data, "data.yaml"), "utf8");
+    writeFileSync(
+      join(old, "data.yaml"),
+      `${yaml}library:\n  - id: abc\n    name: Old\n    owner: null\n    items: []\n    created: 1\n`,
+    );
+    const moved = new Store(old);
+    expect(readFileSync(join(old, "data.yaml"), "utf8")).not.toContain("library");
+    expect(JSON.parse(readFileSync(join(old, "library", "index.json"), "utf8"))).toEqual([
+      { id: "abc", name: "Old", owner: null, items: [], created: 1 },
+    ]);
+    // The packages for all are there for an account of the moved data.
+    const adminId = (await admin.call("session")).body.account.id;
+    const someone = moved.access(moved.createSession(moved.account(adminId)!))!;
+    expect(moved.packages(someone).map((p) => p.name)).toContain("Old");
+  });
+
+  it("shows no library to a share link without an account, and limits the own packages", async () => {
+    const all = await admin.call("library", {
+      method: "POST",
+      json: { name: "For all", shared: true },
+    });
+    const sofa = await admin.call(`library/${all.body.id}/items`, {
+      method: "POST",
+      json: piece("Sofa"),
+    });
+    const { body: house } = await admin.call("plans", { method: "POST", json: { data: plan() } });
+    const { browser: guest } = await shared(house.id, true);
+    const seen = await guest.call("library");
+    expect(seen.status === 200 ? seen.body : []).toEqual([]);
+    expect((await guest.call(`furniture/${sofa.body.id}`)).status).toBe(404);
+    const ben = await account("Ben");
+    for (let i = 0; i < 50; i++)
+      expect((await ben.call("library", { method: "POST", json: { name: `P${i}` } })).status).toBe(
+        201,
+      );
+    const over = await ben.call("library", { method: "POST", json: { name: "Too many" } });
+    expect(over.status).toBe(413);
+  });
 });

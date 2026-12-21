@@ -7,8 +7,9 @@ The changes that a user notices.
 - A library of furniture for all plans: **Library** in the furniture catalog takes a package (a
   ZIP file with GLB models and SVG or PNG symbols for the plan, see the README) or one `.glb`
   file. The app without a server keeps it in the browser. On a server, the admin adds packages
-  for all accounts, and each account adds its own. The plan shows the symbol of a package in
-  place of the model from above, also in the SVG export.
+  for all accounts, and each account adds its own (at most 50 packages). A share link without an
+  account does not see the library. The plan shows the symbol of a package in place of the model
+  from above, also in the SVG export.
 
 - More than two selected walls show the angles at their corners, where two of them meet.
   **Add angle dimensions** in the panel keeps them on the plan. A straight line does not show

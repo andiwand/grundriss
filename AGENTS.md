@@ -123,8 +123,10 @@ One document model is the single source of truth. The 2D editor and the 3D view 
   data URL) that the 2D editor and the SVG export draw in place of the model from above.
 - The library of the furniture (`src/io/library.ts`) keeps packages of models for all plans: on
   the server of the app (`/api/library`, `/api/furniture/<id>`; `library/` of the data
-  folder), or in IndexedDB without a server. The admin adds packages for all accounts; an
-  account adds its own, which count in its space. `src/furniture/library.ts` reads a package.
+  folder, with the list in `library/index.json`, not in `data.yaml`, so that a large library
+  does not slow each save), or in IndexedDB without a server. The admin adds packages for all
+  accounts; an account adds its own (at most 50), which count in its space. A share link without
+  an account sees no library. `src/furniture/library.ts` reads a package.
   A piece goes into the plan as a copy (`Model.library` is the id of the piece), so a plan does
   not need the library.
 - Building services belong to a story: devices (`Fixture`) and lines (`Run`). Each one has a system:
