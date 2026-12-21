@@ -4,6 +4,8 @@ The changes that a user notices.
 
 ## Unreleased
 
+## 0.9.0 – 2026-12-21
+
 - A library of furniture for all plans: **Library** in the furniture catalog takes a package (a
   ZIP file with GLB models and SVG or PNG symbols for the plan, see the README) or one `.glb`
   file. The app without a server keeps it in the browser. On a server, the admin adds packages
