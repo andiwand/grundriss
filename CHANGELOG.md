@@ -4,6 +4,8 @@ The changes that a user notices.
 
 ## Unreleased
 
+## 0.9.1 – 2026-12-21
+
 - The furniture catalog is larger, and **Larger** makes it cover the views. A list at its side
   chooses the source: **All**, **Favorites** (the star on a card), **In this plan**, the
   generic pieces, Kenney, Poly Haven, and each source of the library, for example "IKEA" for
