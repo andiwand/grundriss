@@ -157,6 +157,17 @@ export function planToSvg(plan: Plan, options: SvgOptions = {}): string {
     );
     for (const piece of plan.furniture) {
       const symbol = furnitureSymbol(piece);
+      const image =
+        piece.source.kind === "model" ? options.symbols?.[piece.source.modelId] : undefined;
+      if (image) {
+        // The symbol of a furniture package fills the box of the piece.
+        out.push(
+          `<image href="${escape(image)}" x="${n(-piece.width / 2)}" y="${n(-piece.depth / 2)}" ` +
+            `width="${n(piece.width)}" height="${n(piece.depth)}" preserveAspectRatio="none" ` +
+            `transform="translate(${n(piece.x)} ${n(piece.y)}) rotate(${n(piece.rotation)})"/>`,
+        );
+        continue;
+      }
       symbol.shapes.forEach((shape, i) => {
         const fill = i === 0 ? COLORS.furnitureFill : COLORS.furnitureDetail;
         out.push(`<polygon points="${points(shape)}" fill="${fill}"/>`);

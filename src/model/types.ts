@@ -509,6 +509,14 @@ export interface Model {
   license: string;
   /** The author or the source, for the credits. */
   credit: string;
+  /**
+   * The symbol of the model on the plan as an SVG or PNG data URL, from a furniture package. The
+   * image fills the box of a piece, with the back at the top. Without it, the 2D editor draws the
+   * model from above.
+   */
+  symbol?: string;
+  /** The id of the piece of the library that the model comes from. */
+  library?: string;
 }
 
 /** The floor plan of one story. The functions in plan.ts change it. */

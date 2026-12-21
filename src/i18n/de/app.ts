@@ -318,6 +318,37 @@ export const APP: Record<string, string> = {
   "The model has no geometry.": "Das Modell hat keine Geometrie.",
   "The app cannot reach Poly Haven. Check the network connection.":
     "Die App erreicht Poly Haven nicht. Prüfen Sie die Netzwerkverbindung.",
+  // The library of the furniture (src/io/library.ts).
+  Library: "Bibliothek",
+  "Loading the library…": "Die Bibliothek wird geladen…",
+  "Add furniture (.zip, .glb)": "Möbel hinzufügen (.zip, .glb)",
+  "A package of furniture: a ZIP file with GLB models and plan symbols":
+    "Ein Möbelpaket: eine ZIP-Datei mit GLB-Modellen und Plansymbolen",
+  "For all accounts": "Für alle Konten",
+  "The library is in this browser. Its furniture is ready in each plan.":
+    "Die Bibliothek ist in diesem Browser. Ihre Möbel stehen in jedem Plan bereit.",
+  "The library is on the server. Its furniture is ready in each of your plans.":
+    "Die Bibliothek ist auf dem Server. Ihre Möbel stehen in jedem Ihrer Pläne bereit.",
+  "Log in to add your own furniture.": "Melden Sie sich an, um eigene Möbel hinzuzufügen.",
+  "The library has no furniture yet.": "Die Bibliothek hat noch keine Möbel.",
+  Packages: "Pakete",
+  "{count} pieces": "{count} Stück",
+  "for all accounts": "für alle Konten",
+  "only for you": "nur für Sie",
+  "Preparing {name} ({done} of {count})…": "{name} wird vorbereitet ({done} von {count})…",
+  "Storing {name} ({done} of {count})…": "{name} wird gespeichert ({done} von {count})…",
+  "Added {count} pieces of {name} to the library.":
+    "{count} Stück aus {name} zur Bibliothek hinzugefügt.",
+  'Delete the package "{name}" for all accounts? Plans keep the pieces that they use.':
+    "Das Paket „{name}“ für alle Konten löschen? Pläne behalten die Möbel, die sie verwenden.",
+  'Delete the package "{name}"? Plans keep the pieces that they use.':
+    "Das Paket „{name}“ löschen? Pläne behalten die Möbel, die sie verwenden.",
+  "Loading {name}…": "{name} wird geladen…",
+  "Click on the plan to place {name}.": "Klicken Sie in den Plan, um {name} zu platzieren.",
+  "Choose a furniture package (.zip) or a .glb file.":
+    "Wählen Sie ein Möbelpaket (.zip) oder eine .glb-Datei.",
+  "The package has no .glb models.": "Das Paket hat keine .glb-Modelle.",
+  "The furniture does not exist.": "Die Möbel gibt es nicht.",
 
   // ----- src/editor/editor2d.ts -----
   "{count} steps · {height} cm": "{count} Stufen · {height} cm",

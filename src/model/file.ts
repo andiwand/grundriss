@@ -212,6 +212,10 @@ export function parseBuilding(text: string): Building {
       },
       license: typeof m.license === "string" ? m.license : "",
       credit: typeof m.credit === "string" ? m.credit : "",
+      ...(typeof m.symbol === "string" && /^data:image\/(svg\+xml|png)[;,]/.test(m.symbol)
+        ? { symbol: m.symbol }
+        : {}),
+      ...(typeof m.library === "string" && m.library ? { library: m.library } : {}),
     };
   });
   const modelIds = new Set(models.map((m) => m.id));

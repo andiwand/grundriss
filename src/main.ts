@@ -54,7 +54,7 @@ import { fillIcons, icon } from "./icons";
 
 import { buildingExports } from "./export/building";
 
-import { slug, storyExtras } from "./export/context";
+import { modelSymbols, slug, storyExtras } from "./export/context";
 
 import { buildingToDxf } from "./export/dxf";
 
@@ -612,13 +612,21 @@ editor.onPlace = (piece) => {
     showStatus(t("Placed {name}. R turns it, and a drag moves it.", { name: t(piece.name) }));
 };
 
-/** The images of the models from above, for the 2D editor. Each model renders once. */
+/**
+ * The images of the models from above, for the 2D editor: the symbol of the package, or else the
+ * model rendered once.
+ */
 const topViewsAsked = new Set<string>();
 
 function loadTopViews(): void {
   for (const model of doc.building.models) {
     if (topViewsAsked.has(model.id)) continue;
     topViewsAsked.add(model.id);
+    // The symbol of a furniture package shows in place of the model from above.
+    if (model.symbol) {
+      editor.setTopView(model.id, model.symbol);
+      continue;
+    }
     topView(model)
       .then((url) => editor.setTopView(model.id, url))
       .catch((error: unknown) => console.warn(`No top view of ${model.name}`, error));
@@ -702,7 +710,12 @@ async function exportFile(
 ): Promise<Uint8Array | string> {
   const story = findStory(building, doc.activeStoryId) ?? building.stories[0];
   if (format === "svg") {
-    return planToSvg(story, { ...storyExtras(building, story), background: false, translate: t });
+    return planToSvg(story, {
+      ...storyExtras(building, story),
+      symbols: modelSymbols(building),
+      background: false,
+      translate: t,
+    });
   }
   if (format === "pdf") return buildingToPdf(building, { ...pdf, translate: t });
   if (format === "dxf") return buildingToDxf(building, t);

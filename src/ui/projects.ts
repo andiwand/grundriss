@@ -31,6 +31,7 @@ import { emptyBuilding } from "../model/building";
 import { makeHouse } from "../model/example";
 import { parseBuilding, serializeBuilding } from "../model/file";
 import type { Building } from "../model/types";
+import type { Account, ServerClient } from "../io/server";
 import { $, app, doc, editor, shell, showStatus } from "./context";
 import { resetLocation } from "./energy";
 import { button, iconButton, textInput } from "./controls";
@@ -81,6 +82,11 @@ export const remoteHooks = {
    * and then the caller makes the plan in the browser.
    */
   create: async (_building: Building, _name: string): Promise<boolean> => false,
+  /**
+   * The server of the app and the account of this browser, for the library of the furniture, or
+   * null for the app without a server. The library is then in the browser.
+   */
+  libraryServer: (): { client: ServerClient; account: Account | null } | null => null,
 };
 
 /** The autosave keeps a revision in the history at most this often, in ms. */

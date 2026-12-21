@@ -28,6 +28,7 @@ import {
   type Access,
   type AccountRecord,
   type LinkRecord,
+  type PackageRecord,
   type PlanRecord,
   type RevisionRecord,
   type ShareRecord,
@@ -467,6 +468,47 @@ export function createHandler(store: Store, config: Config) {
       }
     }
 
+    if (head === "library") {
+      if (method === "GET" && !id) return json(res, 200, store.packages(me).map(packageInfo));
+      if (method === "POST" && !id) {
+        const value = await body(req);
+        return json(res, 201, packageInfo(store.createPackage(fresh(), value.name, value.shared)));
+      }
+      if (method === "DELETE" && id && !sub) {
+        store.removePackage(me, id);
+        return json(res, 200, { ok: true });
+      }
+      if (method === "POST" && id && sub === "items") {
+        const value = await body(req, config.maxBody).catch((error: unknown) => {
+          if (error instanceof StoreError && error.status === 413)
+            throw new StoreError(413, "The model is too large for this server.");
+          throw error;
+        });
+        return json(res, 201, store.addFurniture(fresh(), id, value));
+      }
+    }
+
+    if (head === "furniture" && id && method === "GET") {
+      if (!sub) {
+        const data = store.furnitureData(me, id);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(data);
+        return;
+      }
+      if (sub === "thumbnail") {
+        const image = store.furnitureThumbnail(me, id);
+        if (!image) throw new StoreError(404, "The furniture has no picture.");
+        // An SVG of a package must not run a script, also when a person opens its address.
+        res.writeHead(200, {
+          "Content-Type": image.mime,
+          "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+          "Cache-Control": "private, max-age=86400",
+        });
+        res.end(image.bytes);
+        return;
+      }
+    }
+
     if (head === "plans") {
       if (!id) {
         if (method === "GET")
@@ -673,6 +715,23 @@ export function createHandler(store: Store, config: Config) {
         write: store.canWrite(me, plan),
         share: store.canShare(me, plan),
         delete: store.canDelete(me, plan),
+      };
+    }
+
+    /** A package of the library, with the rights of the session. */
+    function packageInfo(pack: PackageRecord) {
+      return {
+        id: pack.id,
+        name: pack.name,
+        shared: pack.owner === null,
+        owner: pack.owner === null ? "" : (store.account(pack.owner)?.name ?? ""),
+        manage: store.canManage(me, pack),
+        created: pack.created,
+        items: pack.items.map(({ stored, ...item }) => ({
+          ...item,
+          size: { ...item.size },
+          bytes: stored,
+        })),
       };
     }
   }

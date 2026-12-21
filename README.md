@@ -39,7 +39,7 @@ account and no server, and your plans stay on your computer as files.
 | **3D**        | The 3D view shows the plan at the same time as you edit it. Click an object to select it, and drag furniture, doors, and windows to move them.                                                                                                                |
 | **Stories**   | Cellars, floors, and attics. Straight, L, and U stairs, and chimneys through all stories.                                                                                                                                                                     |
 | **Roofs**     | Gable, half-hip, hip, shed, flat, or each side on its own, on any outline. Dormers and roof windows. The attic walls stop at the roof, and the attic shows its living area.                                                                                   |
-| **Furniture** | Generic pieces, the Kenney Furniture Kit, models from Poly Haven, and your own glTF files.                                                                                                                                                                    |
+| **Furniture** | Generic pieces, the Kenney Furniture Kit, models from Poly Haven, your own glTF files, and a library of furniture packages.                                                                                                                                   |
 | **Utilities** | Water, heating, electricity, and network, phone, TV, and SAT: devices, pipes, and cables, with their lengths.                                                                                                                                                 |
 | **Energy**    | The layers of the envelope, U-values, the heat loss of each room, the climate of the location, solar panels, and an hourly balance with a battery.                                                                                                            |
 | **Renovate**  | Variants with measures or another floor plan, an estimate of their cost, the subsidy, the saving per year, and the payback time.                                                                                                                              |
@@ -600,6 +600,35 @@ energy certificate.
   contains the model.
 - **Imported**: your own `.glb` files, or `.gltf` files with embedded data. Check the license of
   each model yourself.
+- **Library**: packages of furniture that you use in each plan. **Add furniture** takes a ZIP file
+  or one `.glb` file. The app without a server keeps the library in the browser. On a server,
+  the library is on the server: the admin adds packages for all accounts (**For all accounts**),
+  and each account adds its own packages, which count in its space. A plan keeps a copy of each
+  piece that it uses, so a plan stays complete when a package goes away.
+
+#### Furniture packages
+
+A package is a ZIP file. Each `.glb` file in it is a piece. An `.svg` or a `.png` file with the
+same name in the same folder is its symbol on the 2D plan: the image fills the box of the piece,
+with the back of the piece at the top of the image and its front at the bottom. Without a
+symbol, the plan shows the model from above. A `furniture.yaml` in the package gives more:
+
+```yaml
+name: Kitchens 2027 # the name of the package; default: the name of the file
+license: CC BY 4.0 # the license and the author of all pieces
+credit: Example Ltd.
+items:
+  - name: Upper cabinet 60
+    model: glb/upper-60.glb # the only field that is necessary
+    symbol: plan/upper-60.svg # the symbol on the plan
+    thumbnail: thumbs/upper-60.png # the picture in the catalog
+    category: kitchen # living, dining, kitchen, sleeping, bath, work, storage, lighting, decor, other
+    size: { x: 0.6, y: 0.35, z: 0.7 } # meters: across, deep, up; default: from the model
+    elevation: 1.45 # meters above the floor
+```
+
+The models are GLB files in meters, with the front at +z, as glTF expects. A model in
+centimeters or millimeters gets a smaller size by itself.
 
 ## Develop
 

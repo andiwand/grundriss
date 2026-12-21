@@ -259,4 +259,20 @@ export const MODEL: Record<string, string> = {
     "Das Erkennungsmodell hat die Klassen {classes}, aber diese App braucht {needed}.",
   'The recognition model has no output "{name}".':
     "Das Erkennungsmodell hat keine Ausgabe „{name}“.",
+  // The furniture packages (src/furniture/library.ts).
+  'The package has an image of an unknown type: "{name}".':
+    "Das Paket hat ein Bild eines unbekannten Typs: „{name}“.",
+  'The size of "{name}" must have x, y, and z in meters.':
+    "Die Größe von „{name}“ braucht x, y und z in Metern.",
+  "A package can have at most {count} pieces.": "Ein Paket kann höchstens {count} Möbel haben.",
+  '"{name}" is not a GLB file.': "„{name}“ ist keine GLB-Datei.",
+  'The package is damaged: "{file}" is not valid YAML.':
+    "Das Paket ist beschädigt: „{file}“ ist kein gültiges YAML.",
+  '"{file}" needs a list "items".': "„{file}“ braucht eine Liste „items“.",
+  'Piece {number} in "{file}" has no "model".': "Möbel {number} in „{file}“ hat kein „model“.",
+  'The package is damaged: the file "{name}" is missing.':
+    "Das Paket ist beschädigt: Die Datei „{name}“ fehlt.",
+  'The app cannot read the model "{name}" ({reason}).':
+    "Die App kann das Modell „{name}“ nicht lesen ({reason}).",
+  'The model "{name}" has no geometry.': "Das Modell „{name}“ hat keine Geometrie.",
 };

@@ -2146,6 +2146,8 @@ export function setupRemote(): Promise<void> {
     server?.name ??
     (searched || !/^https?:$/.test(location.protocol) ? null : (knownServer()?.name ?? null));
   remoteHooks.create = createOnServer;
+  remoteHooks.libraryServer = () =>
+    server?.info ? { client: server.client, account: account() } : null;
   $("#account-button").addEventListener("click", () => void showAccountPage());
   doc.onBlocked = () => {
     if (!session) return;

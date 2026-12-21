@@ -102,6 +102,14 @@ export function topView(model: Model, pixels = 256): Promise<string> {
   return promise;
 }
 
+/**
+ * A PNG data URL of a loaded scene seen from above, without the caches of the plan: for the
+ * pictures of a furniture package, whose models are not in a plan.
+ */
+export function sceneTopView(scene: THREE.Object3D, pixels = 256): string {
+  return drawTopView(normalize(scene, 0), pixels);
+}
+
 function drawTopView(object: THREE.Object3D, pixels: number): string {
   const size = modelSize(object);
   const longer = Math.max(size.x, size.y);

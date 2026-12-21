@@ -369,4 +369,17 @@ export const PROJECTS: Record<string, string> = {
   "Save a copy": "Eine Kopie speichern",
   Server: "Server",
   "Plans on {server}": "Pläne auf {server}",
+  // The library of the furniture on the server (server/src/store.ts).
+  "Log in to add furniture.": "Melden Sie sich an, um Möbel hinzuzufügen.",
+  "The package does not exist.": "Das Paket gibt es nicht.",
+  "Only the owner or the admin can change this package.":
+    "Nur der Besitzer oder der Admin kann dieses Paket ändern.",
+  "Only the owner or the admin can delete this package.":
+    "Nur der Besitzer oder der Admin kann dieses Paket löschen.",
+  "A package can have at most 500 pieces.": "Ein Paket kann höchstens 500 Möbel haben.",
+  "The model must be a GLB file.": "Das Modell muss eine GLB-Datei sein.",
+  "The size must have x, y, and z in meters.": "Die Größe braucht x, y und z in Metern.",
+  "The space of your account is full.": "Der Speicherplatz Ihres Kontos ist voll.",
+  "The furniture has no picture.": "Die Möbel haben kein Bild.",
+  "The model is too large for this server.": "Das Modell ist zu groß für diesen Server.",
 };

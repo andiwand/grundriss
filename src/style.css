@@ -2136,7 +2136,7 @@ body.compact .story-chip {
   z-index: 3;
   display: flex;
   flex-direction: column;
-  width: min(320px, calc(100% - 24px));
+  width: min(340px, calc(100% - 24px));
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
@@ -2162,9 +2162,10 @@ body.compact .story-chip {
 }
 
 .catalog .tabs button {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
   height: 26px;
-  padding: 0 6px;
+  padding: 0 4px;
   border: none;
   background: transparent;
   color: var(--ink-2);
@@ -2268,6 +2269,47 @@ body.compact .story-chip {
 
 .catalog .note.error {
   color: var(--danger);
+}
+
+.catalog .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 4px;
+}
+
+.catalog .packages {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.catalog .package {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px 4px 8px;
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+
+.catalog .package .text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.catalog .package .text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.catalog .package small {
+  color: var(--ink-3);
 }
 
 /* Doors and windows that the recognition suggests. */

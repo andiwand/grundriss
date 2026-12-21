@@ -2,7 +2,7 @@
 // one DXF with all stories, one SVG for each story, and the 3D model.
 
 import type { Building } from "../model/types";
-import { slug, storyExtras } from "./context";
+import { modelSymbols, slug, storyExtras } from "./context";
 import { buildingToDxf } from "./dxf";
 import { buildingToPdf } from "./pdf";
 import { planToSvg } from "./svg";
@@ -25,7 +25,11 @@ export function buildingExports(
     let name = `${slug(story.name)}.svg`;
     // Two stories with the same name get different files.
     for (let i = 2; name in files; i++) name = `${slug(story.name)}-${i}.svg`;
-    files[name] = planToSvg(story, { ...storyExtras(building, story), translate });
+    files[name] = planToSvg(story, {
+      ...storyExtras(building, story),
+      symbols: modelSymbols(building),
+      translate,
+    });
   }
   if (glb) files["model.glb"] = glb;
   return files;

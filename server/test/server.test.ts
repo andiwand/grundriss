@@ -790,3 +790,112 @@ describe("the store of the images", () => {
     expect(used).toBeLessThan(30_000);
   });
 });
+
+describe("the library of the furniture", () => {
+  const glb = `data:model/gltf-binary;base64,${Buffer.from([0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0, 12, 0, 0, 0]).toString("base64")}`;
+  const svg = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString("base64")}`;
+  const piece = (name: string) => ({
+    name,
+    category: "living",
+    size: { x: 2, y: 0.9, z: 0.8 },
+    elevation: 0,
+    license: "CC0",
+    credit: "Test",
+    model: glb,
+    symbol: svg,
+    thumbnail: svg,
+  });
+
+  it("shows the packages of the admin to all, and the own ones only to their account", async () => {
+    const anna = await account("Anna");
+    const ben = await account("Ben");
+    expect(
+      (await anna.call("library", { method: "POST", json: { name: "All", shared: true } })).status,
+    ).toBe(403);
+    const all = await admin.call("library", {
+      method: "POST",
+      json: { name: "All", shared: true },
+    });
+    expect(all.status).toBe(201);
+    expect(
+      (await admin.call(`library/${all.body.id}/items`, { method: "POST", json: piece("Sofa") }))
+        .status,
+    ).toBe(201);
+    const own = await anna.call("library", { method: "POST", json: { name: "Mine" } });
+    const added = await anna.call(`library/${own.body.id}/items`, {
+      method: "POST",
+      json: piece("Chair"),
+    });
+    expect(added.status).toBe(201);
+    expect(
+      (await ben.call(`library/${own.body.id}/items`, { method: "POST", json: piece("X") })).status,
+    ).toBe(403);
+
+    const forAnna = (await anna.call("library")).body;
+    expect(forAnna.map((p: { name: string }) => p.name).sort()).toEqual(["All", "Mine"]);
+    expect(forAnna.find((p: { name: string }) => p.name === "All")).toMatchObject({
+      shared: true,
+      manage: false,
+    });
+    expect(forAnna.find((p: { name: string }) => p.name === "Mine")).toMatchObject({
+      shared: false,
+      manage: true,
+    });
+    const forBen = (await ben.call("library")).body;
+    expect(forBen.map((p: { name: string }) => p.name)).toEqual(["All"]);
+
+    // The data of a piece: only for who sees its package.
+    const id = added.body.id;
+    expect((await anna.call(`furniture/${id}`)).body).toEqual({ model: glb, symbol: svg });
+    expect((await ben.call(`furniture/${id}`)).status).toBe(404);
+    // An own package counts in the space of the account.
+    expect((await anna.call("session")).body.account.used).toBeGreaterThan(0);
+
+    // The picture is an image that cannot run a script.
+    const thumb = await anna.fetch(`/api/furniture/${id}/thumbnail`);
+    expect(thumb.status).toBe(200);
+    expect(thumb.headers.get("content-type")).toBe("image/svg+xml");
+    expect(thumb.headers.get("content-security-policy")).toContain("sandbox");
+
+    expect((await ben.call(`library/${own.body.id}`, { method: "DELETE" })).status).toBe(403);
+    expect((await anna.call(`library/${own.body.id}`, { method: "DELETE" })).status).toBe(200);
+    expect((await anna.call(`furniture/${id}`)).status).toBe(404);
+    expect(readdirSync(join(dir, "data", "library")).filter((f) => f.startsWith(id))).toEqual([]);
+  });
+
+  it("refuses a piece that is not a GLB model", async () => {
+    const pack = await admin.call("library", { method: "POST", json: { name: "Bad" } });
+    const png = "data:image/png;base64,iVBORw0KGgo=";
+    const bad = await admin.call(`library/${pack.body.id}/items`, {
+      method: "POST",
+      json: { ...piece("Bad"), model: png },
+    });
+    expect(bad.status).toBe(400);
+    const fake = await admin.call(`library/${pack.body.id}/items`, {
+      method: "POST",
+      json: { ...piece("Fake"), model: "data:model/gltf-binary;base64,AAAAAAAAAAA=" },
+    });
+    expect(fake.status).toBe(400);
+    const noSize = await admin.call(`library/${pack.body.id}/items`, {
+      method: "POST",
+      json: { ...piece("Flat"), size: { x: 1, y: 0, z: 1 } },
+    });
+    expect(noSize.status).toBe(400);
+  });
+
+  it("keeps the library after a restart, and gives the own packages of a removed account to the admin", async () => {
+    const anna = await account("Anna");
+    const own = await anna.call("library", { method: "POST", json: { name: "Mine" } });
+    await anna.call(`library/${own.body.id}/items`, { method: "POST", json: piece("Chair") });
+    const reopened = new Store(join(dir, "data"));
+    const { body: accounts } = await admin.call("accounts");
+    const annaId = accounts.find((a: { name: string }) => a.name === "Anna").id;
+    expect(
+      reopened.packages({ session: {} as never, account: reopened.account(annaId)!, shares: [] }),
+    ).toHaveLength(1);
+    expect((await admin.call(`accounts/${annaId}`, { method: "DELETE" })).status).toBe(200);
+    const mine = (await admin.call("library")).body;
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ name: "Mine", shared: false, manage: true, owner: "Admin" });
+  });
+});

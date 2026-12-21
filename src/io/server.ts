@@ -107,6 +107,44 @@ export interface ServerSettings {
   linkHours: number;
 }
 
+/** A piece of furniture of the library, without its model. */
+export interface LibraryItem {
+  id: string;
+  name: string;
+  category: string;
+  /** The size in meters: x across, y deep, z up. */
+  size: { x: number; y: number; z: number };
+  elevation: number;
+  license: string;
+  credit: string;
+  /** True if the piece has a symbol for the plan. */
+  symbol: boolean;
+  /** The size of its files. */
+  bytes: number;
+  created: number;
+}
+
+/** A package of furniture: for all accounts (shared), or for one account. */
+export interface LibraryPackage {
+  id: string;
+  name: string;
+  shared: boolean;
+  /** The name of the account of an own package, or "". */
+  owner: string;
+  /** True if this session can delete the package. */
+  manage: boolean;
+  created: number;
+  items: LibraryItem[];
+}
+
+/** A new piece for the library: the fields of the list, the model, and the images. */
+export interface NewLibraryItem extends Omit<LibraryItem, "id" | "symbol" | "bytes" | "created"> {
+  /** The GLB file as a data URL. */
+  model: string;
+  symbol: string | null;
+  thumbnail: string | null;
+}
+
 /** An error of the server, with its HTTP status. */
 export class ServerError extends Error {
   constructor(
@@ -225,6 +263,17 @@ export class ServerClient {
   createInvite = (invite: Partial<Rights> & { quota?: number | null }) =>
     this.request<{ path: string }>("POST", "invites", invite);
   deleteInvite = (id: string) => this.request<unknown>("DELETE", `invites/${id}`);
+  library = () => this.request<LibraryPackage[]>("GET", "library");
+  createPackage = (name: string, shared: boolean) =>
+    this.request<LibraryPackage>("POST", "library", { name, shared });
+  addFurniture = (packageId: string, item: NewLibraryItem) =>
+    this.request<LibraryItem>("POST", `library/${packageId}/items`, item);
+  deletePackage = (id: string) => this.request<unknown>("DELETE", `library/${id}`);
+  /** The model and the symbol of a piece, as data URLs. */
+  furniture = (id: string) =>
+    this.request<{ model: string; symbol: string | null }>("GET", `furniture/${id}`);
+  /** The address of the picture of a piece. */
+  thumbnailUrl = (id: string) => `${this.base}/api/furniture/${encodeURIComponent(id)}/thumbnail`;
   settings = () => this.request<ServerSettings>("GET", "settings");
   saveSettings = (settings: { name: string }) =>
     this.request<ServerSettings>("PUT", "settings", settings);

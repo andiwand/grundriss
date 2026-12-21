@@ -127,6 +127,64 @@ export interface Settings {
   name: string;
 }
 
+/**
+ * A piece of furniture of the library. Its model and its symbol are in `library/<id>.json`, and
+ * its picture is in `library/<id>.thumb`, as data URLs.
+ */
+export interface FurnitureRecord {
+  id: string;
+  name: string;
+  category: string;
+  size: { x: number; y: number; z: number };
+  elevation: number;
+  license: string;
+  credit: string;
+  /** True if the piece has a symbol for the plan. */
+  symbol: boolean;
+  /** The size of its files on the disk. */
+  stored: number;
+  created: number;
+}
+
+/** A package of the library: furniture for all accounts (owner null), or for one account. */
+export interface PackageRecord {
+  id: string;
+  name: string;
+  owner: string | null;
+  items: FurnitureRecord[];
+  created: number;
+}
+
+/** A new piece of the library, as the app sends it. */
+export interface FurnitureInput {
+  name?: unknown;
+  category?: unknown;
+  size?: unknown;
+  elevation?: unknown;
+  license?: unknown;
+  credit?: unknown;
+  /** The GLB file as a data URL. */
+  model?: unknown;
+  /** The symbol as an SVG or PNG data URL, or null. */
+  symbol?: unknown;
+  /** The picture as a PNG, JPEG, WebP, or SVG data URL, or null. */
+  thumbnail?: unknown;
+}
+
+/** The kinds of the furniture (src/model/furniture.ts). */
+const CATEGORIES = [
+  "living",
+  "dining",
+  "kitchen",
+  "sleeping",
+  "bath",
+  "work",
+  "storage",
+  "lighting",
+  "decor",
+  "other",
+];
+
 interface Data {
   version: 2;
   settings: Settings;
@@ -135,6 +193,8 @@ interface Data {
   shares: ShareRecord[];
   sessions: SessionRecord[];
   plans: PlanRecord[];
+  /** The packages of the library. Data of an older server has none. */
+  library: PackageRecord[];
 }
 
 /** The defaults of the server. */
@@ -233,6 +293,7 @@ export class Store {
     this.options = { ...DEFAULT_OPTIONS, ...options };
     mkdirSync(join(dir, "plans"), { recursive: true });
     mkdirSync(join(dir, "blobs"), { recursive: true });
+    mkdirSync(join(dir, "library"), { recursive: true });
     const file = join(dir, "data.yaml");
     // Before 0.6, the data was in data.json. The store reads it once, writes data.yaml, and
     // keeps the old file as data.json.old.
@@ -249,6 +310,7 @@ export class Store {
       throw new Error(`The data in ${dir} is of a newer version (${version}). Update the server.`);
     const migrated = loaded !== null && version !== 2;
     this.data = loaded ? this.migrate(loaded as Data | OldData) : emptyData();
+    this.data.library ??= [];
     this.persisted = JSON.stringify(this.data);
     if (fromJson || migrated) this.save();
     if (fromJson) renameSync(old, `${old}.old`);
@@ -378,6 +440,7 @@ export class Store {
     if (!this.account(id)) throw new StoreError(404, "The account does not exist.");
     for (const plan of this.data.plans) if (plan.owner === id) plan.owner = access.account!.id;
     for (const share of this.data.shares) if (share.maker === id) share.maker = access.account!.id;
+    for (const pack of this.data.library) if (pack.owner === id) pack.owner = access.account!.id;
     this.data.accounts = this.data.accounts.filter((a) => a.id !== id);
     this.data.sessions = this.data.sessions.filter((s) => s.account !== id);
     this.data.links = this.data.links.filter((l) => l.maker !== id && l.account !== id);
@@ -413,6 +476,9 @@ export class Store {
       }
     }
     for (const hash of images) bytes += blobSize(hash);
+    for (const pack of this.data.library) {
+      if (pack.owner === accountId) for (const item of pack.items) bytes += item.stored;
+    }
     return bytes;
   }
 
@@ -860,6 +926,159 @@ export class Store {
       if (!kept.has(hash)) rmSync(join(this.dir, "blobs", hash), { force: true });
   }
 
+  // ----- The library of the furniture -----
+
+  /** The packages that the session sees: the ones for all, and the own ones. */
+  packages(access: Access): PackageRecord[] {
+    const me = access.account?.id;
+    return this.data.library.filter((p) => p.owner === null || (!!me && p.owner === me));
+  }
+
+  /** True if the session can add furniture to the package, or delete it. */
+  canManage(access: Access, pack: PackageRecord): boolean {
+    const account = access.account;
+    if (!account) return false;
+    return pack.owner === null ? account.admin : pack.owner === account.id || account.admin;
+  }
+
+  /** Makes an empty package: for all accounts (only the admin), or for the own account. */
+  createPackage(access: Access, name: unknown, shared: unknown): PackageRecord {
+    const account = access.account;
+    if (!account) throw new StoreError(403, "Log in to add furniture.");
+    if (shared === true) this.requireAdmin(access);
+    const pack: PackageRecord = {
+      id: random(8),
+      name: (typeof name === "string" ? name.trim().slice(0, 120) : "") || "Furniture",
+      owner: shared === true ? null : account.id,
+      items: [],
+      created: Date.now(),
+    };
+    this.data.library.push(pack);
+    this.save();
+    return pack;
+  }
+
+  private package(id: string): PackageRecord {
+    const pack = this.data.library.find((p) => p.id === id);
+    if (!pack) throw new StoreError(404, "The package does not exist.");
+    return pack;
+  }
+
+  /** Adds a piece to a package. The own furniture counts in the space of the account. */
+  addFurniture(access: Access, packageId: string, input: FurnitureInput): FurnitureRecord {
+    const pack = this.package(packageId);
+    if (!this.canManage(access, pack))
+      throw new StoreError(403, "Only the owner or the admin can change this package.");
+    if (pack.items.length >= 500)
+      throw new StoreError(413, "A package can have at most 500 pieces.");
+    const model = dataUrl(input.model, ["model/gltf-binary"], "model");
+    if (
+      !Buffer.from(model.slice(model.indexOf(",") + 1, model.indexOf(",") + 9), "base64")
+        .subarray(0, 4)
+        .equals(Buffer.from("glTF"))
+    )
+      throw new StoreError(400, "The model must be a GLB file.");
+    const symbol =
+      input.symbol == null ? null : dataUrl(input.symbol, ["image/svg+xml", "image/png"], "symbol");
+    const thumbnail =
+      input.thumbnail == null
+        ? null
+        : dataUrl(
+            input.thumbnail,
+            ["image/png", "image/jpeg", "image/webp", "image/svg+xml"],
+            "thumbnail",
+          );
+    const size = input.size as Record<string, unknown> | null;
+    const positive = (v: unknown) =>
+      typeof v === "number" && Number.isFinite(v) && v > 0 && v < 100;
+    if (
+      !size ||
+      typeof size !== "object" ||
+      !positive(size.x) ||
+      !positive(size.y) ||
+      !positive(size.z)
+    )
+      throw new StoreError(400, "The size must have x, y, and z in meters.");
+    const short = (v: unknown, max: number) =>
+      typeof v === "string" ? v.trim().slice(0, max) : "";
+    const data = JSON.stringify({ model, symbol });
+    const item: FurnitureRecord = {
+      id: random(8),
+      name: short(input.name, 120) || "Model",
+      category:
+        typeof input.category === "string" && CATEGORIES.includes(input.category)
+          ? input.category
+          : "other",
+      size: { x: size.x as number, y: size.y as number, z: size.z as number },
+      elevation:
+        typeof input.elevation === "number" && Number.isFinite(input.elevation)
+          ? Math.max(0, Math.min(input.elevation, 10))
+          : 0,
+      license: short(input.license, 200),
+      credit: short(input.credit, 200),
+      symbol: symbol !== null,
+      stored: Buffer.byteLength(data) + (thumbnail ? Buffer.byteLength(thumbnail) : 0),
+      created: Date.now(),
+    };
+    const owner = this.account(pack.owner);
+    const quota = owner ? this.limits(owner).quota : 0;
+    if (quota > 0 && this.usage(owner!.id) + item.stored > quota)
+      throw new StoreError(413, "The space of your account is full.");
+    const base = join(this.dir, "library", item.id);
+    try {
+      writeDurably(`${base}.json`, data);
+      if (thumbnail) writeDurably(`${base}.thumb`, thumbnail);
+      pack.items.push(item);
+      this.save();
+    } catch (error) {
+      rmSync(`${base}.json`, { force: true });
+      rmSync(`${base}.thumb`, { force: true });
+      throw error;
+    }
+    return item;
+  }
+
+  /** Removes a package with its furniture. Plans that use a piece keep their own copy. */
+  removePackage(access: Access, id: string): void {
+    const pack = this.package(id);
+    if (!this.canManage(access, pack))
+      throw new StoreError(403, "Only the owner or the admin can delete this package.");
+    this.data.library = this.data.library.filter((p) => p.id !== id);
+    this.save();
+    for (const item of pack.items) {
+      rmSync(join(this.dir, "library", `${item.id}.json`), { force: true });
+      rmSync(join(this.dir, "library", `${item.id}.thumb`), { force: true });
+    }
+  }
+
+  /** The piece that the session sees, or an error 404. */
+  private furniture(access: Access, itemId: string): FurnitureRecord {
+    for (const pack of this.packages(access)) {
+      const item = pack.items.find((i) => i.id === itemId);
+      if (item) return item;
+    }
+    throw new StoreError(404, "The furniture does not exist.");
+  }
+
+  /** The model and the symbol of a piece: JSON with two data URLs. */
+  furnitureData(access: Access, itemId: string): string {
+    const item = this.furniture(access, itemId);
+    return readFileSync(join(this.dir, "library", `${item.id}.json`), "utf8");
+  }
+
+  /** The picture of a piece as its type and its bytes, or null. */
+  furnitureThumbnail(access: Access, itemId: string): { mime: string; bytes: Buffer } | null {
+    const item = this.furniture(access, itemId);
+    const file = join(this.dir, "library", `${item.id}.thumb`);
+    if (!existsSync(file)) return null;
+    const url = readFileSync(file, "utf8");
+    const comma = url.indexOf(",");
+    return {
+      mime: url.slice(5, url.indexOf(";")),
+      bytes: Buffer.from(url.slice(comma + 1), "base64"),
+    };
+  }
+
   // ----- Settings -----
 
   get settings(): Settings {
@@ -901,7 +1120,16 @@ function emptyData(): Data {
     shares: [],
     sessions: [],
     plans: [],
+    library: [],
   };
+}
+
+/** Checks that a value is a base64 data URL of one of the types. */
+function dataUrl(value: unknown, types: string[], what: string): string {
+  const match = typeof value === "string" ? /^data:([^;,]+);base64,/.exec(value) : null;
+  if (!match || !types.includes(match[1]))
+    throw new StoreError(400, `The ${what} must be a data URL of the type ${types.join(" or ")}.`);
+  return value as string;
 }
 
 /**

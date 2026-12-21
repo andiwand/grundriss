@@ -64,6 +64,9 @@
   and the exports. Terraces and balconies count a quarter for the WoFlV living area. Trees,
   neighbors, and fences shade the PV; a tree that loses its leaves only in summer.
 
+- A library of furniture packages (GLB models with plan symbols) for all plans: in the browser
+  without a server, and on a server for all accounts (the admin) or for one account.
+
 - Edits without the network: a person who can edit a plan of the server edits its copy in the
   browser, which keeps the changes; when the server answers again, they go as a patch on its
   newest revision. A failed send tries again by itself.

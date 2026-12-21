@@ -119,7 +119,14 @@ One document model is the single source of truth. The 2D editor and the 3D view 
   `src/model/plan.ts` copy, paste, move, and remove items.
 - Furniture belongs to a story. A piece is generic (a type of `src/model/furniture.ts`) or uses
   a `Model` of the building. A model has its GLB as a data URL, except the bundled Kenney
-  models, which load from `public/models/kenney/`.
+  models, which load from `public/models/kenney/`. A model can have a `symbol` (an SVG or PNG
+  data URL) that the 2D editor and the SVG export draw in place of the model from above.
+- The library of the furniture (`src/io/library.ts`) keeps packages of models for all plans: on
+  the server of the app (`/api/library`, `/api/furniture/<id>`; `library/` of the data
+  folder), or in IndexedDB without a server. The admin adds packages for all accounts; an
+  account adds its own, which count in its space. `src/furniture/library.ts` reads a package.
+  A piece goes into the plan as a copy (`Model.library` is the id of the piece), so a plan does
+  not need the library.
 - Building services belong to a story: devices (`Fixture`) and lines (`Run`). Each one has a system:
   water, heating, electric, or comms. `parsePlan` takes the system from the known type or kind. The insulation is
   in `Building.envelope`, and a wall can override it with its own `layers`. A story can be
@@ -197,7 +204,8 @@ One document model is the single source of truth. The 2D editor and the 3D view 
 | `src/io/tiles.ts`          | The map under the 2D plan: the tile sources and the Web Mercator math.                                        |
 | `src/model/quantities.ts`  | The lengths of the lines and the counts of the devices.                                                       |
 | `src/model/furniture.ts`   | The generic furniture: sizes, plan symbols, 3D blocks, wall snap.                                             |
-| `src/furniture/`           | The model sources: Kenney, Poly Haven, and the import.                                                        |
+| `src/furniture/`           | The model sources: Kenney, Poly Haven, the import, and the furniture packages (`library.ts`).                 |
+| `src/io/library.ts`        | The library of the furniture: on the server of the app, or in the browser.                                    |
 | `src/ui/catalog.ts`        | The furniture catalog.                                                                                        |
 | `src/view3d/models.ts`     | Loads 3D models and renders their images from above.                                                          |
 | `public/models/kenney/`    | The Kenney Furniture Kit as GLB files, with `catalog.json`.                                                   |

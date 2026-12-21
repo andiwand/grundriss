@@ -16,11 +16,15 @@
 // Version 4 keeps the large images of the history once, in "blobs" (src/model/blobs.ts), and the
 // copies of the plans of servers for use without the network: "remoteCopies" and
 // "remoteCopyData". An image goes away when no revision and no copy uses it.
+//
+// Version 5 adds the library of the furniture for the app without a server: "library" has the
+// packages with the list of their pieces and the pictures, and "libraryData" has the model and the
+// symbol of each piece, so that the list loads fast.
 
 import { blobRefs, dehydrate, hydrate } from "../model/blobs";
 
 const DB_NAME = "grundriss";
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 const PROJECTS = "projects";
 const PLANS = "plans";
 const REVISIONS = "revisions";
@@ -28,6 +32,8 @@ const REVISION_DATA = "revisionData";
 const BLOBS = "blobs";
 const REMOTE_COPIES = "remoteCopies";
 const REMOTE_COPY_DATA = "remoteCopyData";
+const LIBRARY = "library";
+const LIBRARY_DATA = "libraryData";
 /** The number of revisions that each project keeps. */
 export const MAX_REVISIONS = 20;
 /** A deleted project stays in the trash for this many days. */
@@ -87,6 +93,9 @@ function database(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(REMOTE_COPY_DATA)) {
         db.createObjectStore(REMOTE_COPY_DATA, { keyPath: "key" });
       }
+      if (!db.objectStoreNames.contains(LIBRARY)) db.createObjectStore(LIBRARY, { keyPath: "id" });
+      if (!db.objectStoreNames.contains(LIBRARY_DATA))
+        db.createObjectStore(LIBRARY_DATA, { keyPath: "id" });
       // Version 1 kept the plan in the list entry. Move it to the store of the plans.
       if (event.oldVersion === 1) {
         const projects = transaction.objectStore(PROJECTS);
@@ -583,3 +592,73 @@ export const newProjectId = (): string =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
     : `p${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+
+// ----- The library of the furniture -----
+
+/** A piece of a package in the browser, with its picture as a data URL. */
+export interface StoredFurniture {
+  id: string;
+  name: string;
+  category: string;
+  size: { x: number; y: number; z: number };
+  elevation: number;
+  license: string;
+  credit: string;
+  symbol: boolean;
+  thumbnail: string | null;
+  bytes: number;
+  created: number;
+}
+
+export interface StoredPackage {
+  id: string;
+  name: string;
+  created: number;
+  items: StoredFurniture[];
+}
+
+/** The model and the symbol of a piece, as data URLs. */
+export interface FurnitureData {
+  id: string;
+  model: string;
+  symbol: string | null;
+}
+
+/** The packages of the library in this browser, the newest first. */
+export async function listPackages(): Promise<StoredPackage[]> {
+  const all = await run(
+    [LIBRARY],
+    "readonly",
+    (t) => t.objectStore(LIBRARY).getAll() as IDBRequest<StoredPackage[]>,
+  );
+  return all.sort((a, b) => b.created - a.created);
+}
+
+/** Saves a package with the data of its pieces, in one transaction. */
+export async function savePackage(pack: StoredPackage, data: FurnitureData[]): Promise<void> {
+  await run([LIBRARY, LIBRARY_DATA], "readwrite", (t) => {
+    t.objectStore(LIBRARY).put(pack);
+    for (const item of data) t.objectStore(LIBRARY_DATA).put(item);
+    return () => undefined;
+  });
+}
+
+/** Removes a package and the data of its pieces. */
+export async function removePackage(id: string): Promise<void> {
+  await run([LIBRARY, LIBRARY_DATA], "readwrite", (t) => {
+    const request = t.objectStore(LIBRARY).get(id) as IDBRequest<StoredPackage | undefined>;
+    request.onsuccess = () => {
+      for (const item of request.result?.items ?? []) t.objectStore(LIBRARY_DATA).delete(item.id);
+      t.objectStore(LIBRARY).delete(id);
+    };
+    return () => undefined;
+  });
+}
+
+export async function loadFurniture(id: string): Promise<FurnitureData | undefined> {
+  return run(
+    [LIBRARY_DATA],
+    "readonly",
+    (t) => t.objectStore(LIBRARY_DATA).get(id) as IDBRequest<FurnitureData | undefined>,
+  );
+}

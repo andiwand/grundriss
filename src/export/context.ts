@@ -57,6 +57,18 @@ export interface StoryExtras {
   through?: Chimney[];
   /** The direction of north in degrees. Without it, the export draws no north arrow. */
   north?: number;
+  /**
+   * The symbols of the models by the id of the model (`Model.symbol`). The SVG export draws a
+   * piece with a symbol as its image, and the others as boxes.
+   */
+  symbols?: Record<Id, string>;
+}
+
+/** The symbols of the models of the building that have one, for `StoryExtras.symbols`. */
+export function modelSymbols(building: Building): Record<Id, string> {
+  const symbols: Record<Id, string> = {};
+  for (const model of building.models) if (model.symbol) symbols[model.id] = model.symbol;
+  return symbols;
 }
 
 export function storyExtras(building: Building, story: Story): StoryExtras {
