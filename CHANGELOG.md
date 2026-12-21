@@ -4,6 +4,17 @@ The changes that a user notices.
 
 ## Unreleased
 
+- The furniture catalog is larger, and **Larger** makes it cover the views. A list at its side
+  chooses the source: **All**, **Favorites** (the star on a card), **In this plan**, the
+  generic pieces, Kenney, Poly Haven, and each source of the library, for example "IKEA" for
+  the packages with that credit. **Packages** adds and deletes the packages of the library.
+  The categories fold, and a source with many pieces shows them folded. The search ignores
+  accents, and the cards of Poly Haven show the size.
+
+- Fixes: the Kenney kit was empty in a plan on a server, because the app looked for its files
+  below the address of the plan. The cards of the catalog do not make the list scroll to the
+  side.
+
 ## 0.9.0 – 2026-12-21
 
 - A library of furniture for all plans: **Library** in the furniture catalog takes a package (a

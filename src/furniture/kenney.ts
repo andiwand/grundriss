@@ -2,11 +2,12 @@
 // with a catalog. scripts/convert-kenney.mjs made them from the OBJ files of the kit: GLB files in
 // meters, with the origin at the center of the bottom and the front at +z. A plan stores only the
 // file name of a bundled model, because the app has the file. If the catalog is missing or
-// damaged, loadKenneyCatalog gives an empty list. The category comes from the name, with the same
-// rules as for the other sources.
+// damaged, loadKenneyCatalog fails, and the next call tries again. The category comes from the
+// name, with the same rules as for the other sources.
 
 import type { Category } from "../model/furniture";
 import { guessCategory } from "./names";
+import { TextError } from "../model/errors";
 import { newId } from "../model/plan";
 import type { Model } from "../model/types";
 
@@ -23,22 +24,26 @@ export interface KenneyItem {
 
 let catalog: Promise<KenneyItem[]> | null = null;
 
-/** The catalog of the bundled kit, or an empty list if the app has no bundled kit. */
+/** The catalog of the bundled kit. */
 export function loadKenneyCatalog(): Promise<KenneyItem[]> {
   catalog ??= fetch(`${KENNEY_FOLDER}catalog.json`)
-    .then((response) => (response.ok ? response.json() : []))
-    .then((items: unknown) =>
-      Array.isArray(items)
-        ? (items as Omit<KenneyItem, "category">[]).map((item) => ({
-            ...item,
-            category: guessCategory(item.name),
-          }))
-        : [],
-    )
-    .catch(() => {
-      // Without the network, the next open tries again.
+    .then((response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
+    })
+    .then((items: unknown) => {
+      if (!Array.isArray(items)) throw new Error("The list is not valid.");
+      return (items as Omit<KenneyItem, "category">[]).map((item) => ({
+        ...item,
+        category: guessCategory(item.name),
+      }));
+    })
+    .catch((error: unknown) => {
+      // A failed request does not stay: the next call tries again.
       catalog = null;
-      return [];
+      throw new TextError("The app cannot load the Kenney kit ({reason}).", {
+        reason: error instanceof Error ? error.message : String(error),
+      });
     });
   return catalog;
 }

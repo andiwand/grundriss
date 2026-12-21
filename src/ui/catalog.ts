@@ -1,8 +1,12 @@
-// The furniture catalog: a drawer over the 2D editor with five sources. The generic pieces of
-// the app, the bundled Kenney kit, Poly Haven (loaded from the internet on demand), the models of
-// the plan with the import of a file, and the library: packages of furniture for all plans, on the
-// server or in the browser (src/io/library.ts). A click on a card gives a template piece to the
-// caller, and the caller starts the furniture tool with it.
+// The furniture catalog: a large panel over the 2D editor. A list at the side chooses what the
+// panel shows: all the pieces, the favorites, the models of the plan, or one source. The sources
+// are the generic pieces of the app, the bundled Kenney kit, Poly Haven (loaded from the internet
+// on demand), and the library: packages of furniture for all plans, on the server or in the
+// browser (src/io/library.ts). The packages with the same credit (for example "IKEA") make one
+// source. The pieces show in a section for each category, and a section folds. A click on a card
+// gives a template piece to the caller, and the caller starts the furniture tool with it.
+//
+// The favorites are in the storage of the browser, as keys of the pieces ("kenney:desk.glb").
 
 import { importModelFile } from "../furniture/import";
 import { loadGltf, measure } from "../furniture/gltf";
@@ -13,7 +17,7 @@ import type { NewLibraryItem } from "../io/server";
 import { newId } from "../model/plan";
 import { sceneTopView } from "../view3d/models";
 import { remoteHooks } from "./projects";
-import { kenneyModel, loadKenneyCatalog, type KenneyItem } from "../furniture/kenney";
+import { kenneyModel, kenneyUrl, loadKenneyCatalog, type KenneyItem } from "../furniture/kenney";
 import { downloadModel, listFurniture, type PolyHavenItem } from "../furniture/polyhaven";
 import { errorText, t } from "../i18n";
 import { icon } from "../icons";
@@ -29,15 +33,34 @@ import type { Building, Furniture, Model } from "../model/types";
 import { button, checkbox, iconButton, textInput } from "./controls";
 import { TextError } from "../model/errors";
 
-type Tab = "generic" | "kenney" | "polyhaven" | "plan" | "library";
+/** A source of pieces, the side list of the catalog. "lib:<name>" is a group of packages. */
+type Source = "generic" | "kenney" | "polyhaven" | `lib:${string}`;
+type View = "all" | "favorites" | "plan" | "packages" | Source;
 
-const TABS: [Tab, string][] = [
-  ["generic", "Generic"],
-  ["library", "Library"],
-  ["kenney", "Kenney"],
-  ["polyhaven", "Poly Haven"],
-  ["plan", "Imported"],
-];
+/** A piece of a source, as one card. */
+interface Entry {
+  /** The key of the favorites. */
+  key: string;
+  name: string;
+  category: Category;
+  /** The name of the source, for the list of all pieces. */
+  source: string;
+  /** The size: across × deep, in cm. Empty if not known. */
+  size: string;
+  /** More texts that the search finds. */
+  terms: string[];
+  picture(): HTMLElement | SVGElement;
+  place(): void;
+  /** The id of the card while the model loads. */
+  busy?: string;
+}
+
+const FAVORITES_KEY = "grundriss-furniture-favorites";
+const WIDE_KEY = "grundriss-catalog-wide";
+/** A view with more pieces than this shows its sections folded, until the user opens one. */
+const FOLD_FROM = 150;
+/** A section shows this many cards, and a button shows the rest. */
+const PAGE = 120;
 
 /**
  * The library of the server of the app, or of this browser without a server. The app of a server
@@ -50,6 +73,21 @@ function currentLibrary(): Library {
     throw new Error("The server does not answer. Check the network.");
   return browserLibrary();
 }
+
+/**
+ * The name of the source of a package: the credit of its pieces if they all have the same one,
+ * else the name of the package.
+ */
+export function packageGroup(name: string, credits: (string | undefined)[]): string {
+  const first = credits[0]?.trim();
+  return first && credits.every((credit) => credit?.trim() === first) ? first : name;
+}
+
+const groupOf = (pack: LibraryPack) =>
+  packageGroup(
+    pack.name,
+    pack.items.map((item) => item.credit),
+  );
 
 interface CatalogHost {
   building(): Building;
@@ -64,17 +102,27 @@ interface CatalogHost {
 }
 
 export class Catalog {
-  private tab: Tab = "generic";
+  private view: View = "all";
   private query = "";
   private kenney: KenneyItem[] | null = null;
   private polyHaven: PolyHavenItem[] | null = null;
   private library: { source: Library; packs: LibraryPack[] } | null = null;
   /** True if the next package goes to all accounts (only the admin). */
   private shared = false;
+  /** The error of the last action: a download, an import, or a package. */
   private error: string | null = null;
+  /** The errors of the lists that did not load. */
+  private loadErrors = new Map<"kenney" | "polyhaven" | "library", string>();
   private busy = new Set<string>();
-  /** The tabs with a list that loads now. */
-  private loading = new Set<Tab>();
+  /** The lists that load now. */
+  private loading = new Set<"kenney" | "polyhaven" | "library">();
+  private favorites = readFavorites();
+  /** The sections that the user opened (true) or folded (false), by view and category. */
+  private folds = new Map<string, boolean>();
+  /** The sections that show all their cards. */
+  private expanded = new Set<string>();
+  private wide = localStorage.getItem(WIDE_KEY) === "1";
+  private body: HTMLElement | null = null;
 
   constructor(
     private readonly element: HTMLElement,
@@ -92,6 +140,11 @@ export class Catalog {
 
   open(): void {
     this.element.hidden = false;
+    // The lists load again after an error, and the library each time, because another tab or
+    // person can change it.
+    this.loadErrors.clear();
+    this.error = null;
+    this.library = null;
     this.host.toggled();
     this.render();
     this.element.querySelector<HTMLInputElement>(".search input")?.focus();
@@ -104,186 +157,453 @@ export class Catalog {
 
   render(): void {
     if (!this.isOpen) return;
+    this.startLoads();
     const root = this.element;
+    root.classList.toggle("wide", this.wide);
+    const scroll = this.body?.scrollTop ?? 0;
+    // A list that loads renders the catalog again, also while the user types a search.
+    const typing = document.activeElement === root.querySelector(".search input");
     root.replaceChildren();
 
     const header = document.createElement("header");
-    header.append(t("Furniture"));
-    const close = document.createElement("button");
-    close.className = "icon-button";
-    close.title = t("Close (Esc)");
-    close.innerHTML = icon("close");
-    close.addEventListener("click", () => this.close());
-    header.append(close);
-
-    const tabs = document.createElement("div");
-    tabs.className = "tabs";
-    for (const [tab, name] of TABS) {
-      const button = document.createElement("button");
-      button.textContent = t(name);
-      button.classList.toggle("active", tab === this.tab);
-      button.addEventListener("click", () => {
-        this.tab = tab;
-        this.error = null;
-        // The library loads again each time, because another tab or person can change it.
-        if (tab === "library") this.library = null;
-        this.render();
-      });
-      tabs.append(button);
-    }
-
+    const title = document.createElement("span");
+    title.textContent = t("Furniture");
     const search = document.createElement("label");
     search.className = "search";
     const input = textInput(this.query, { type: "search", placeholder: t("Search") });
     input.addEventListener("input", () => {
       this.query = input.value;
-      this.renderBody(body);
+      this.renderBody(true);
     });
     search.append(input);
+    header.append(
+      title,
+      search,
+      iconButton(this.wide ? "shrink" : "expand", this.wide ? t("Smaller") : t("Larger"), () => {
+        this.wide = !this.wide;
+        localStorage.setItem(WIDE_KEY, this.wide ? "1" : "0");
+        this.render();
+      }),
+      iconButton("close", t("Close (Esc)"), () => this.close()),
+    );
+
+    const views = this.views();
+    // The source of a package waits for the library, which loads again after a change.
+    const waits = this.view.startsWith("lib:") && !this.library;
+    if (!waits && !views.some(([view]) => view === this.view)) this.view = "all";
+    const nav = document.createElement("nav");
+    nav.className = "sources";
+    for (const [view, name, count] of views) {
+      if (view === "generic" || view === "packages") {
+        const line = document.createElement("hr");
+        nav.append(line);
+      }
+      const item = document.createElement("button");
+      item.type = "button";
+      item.classList.toggle("active", view === this.view);
+      item.dataset.view = view;
+      const label = document.createElement("span");
+      label.textContent = name;
+      item.append(label);
+      if (count !== null) {
+        const small = document.createElement("small");
+        small.textContent = String(count);
+        item.append(small);
+      }
+      item.addEventListener("click", () => {
+        this.view = view;
+        this.error = null;
+        if (this.body) this.body.scrollTop = 0;
+        this.render();
+      });
+      nav.append(item);
+    }
 
     const body = document.createElement("div");
     body.className = "body";
-    root.append(header, tabs, search, body);
-    this.renderBody(body);
+    this.body = body;
+    const main = document.createElement("div");
+    main.className = "main";
+    main.append(nav, body);
+    root.append(header, main);
+    this.renderBody(false);
+    body.scrollTop = scroll;
+    if (typing) {
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
   }
 
-  private renderBody(body: HTMLElement): void {
-    body.replaceChildren();
-    if (this.tab === "generic") this.renderGeneric(body);
-    if (this.tab === "kenney") this.renderKenney(body);
-    if (this.tab === "polyhaven") this.renderPolyHaven(body);
-    if (this.tab === "plan") this.renderPlan(body);
-    if (this.tab === "library") this.renderLibrary(body);
-    if (this.error) note(body, this.error, true);
+  /** The views of the side list: the view, its name, and the number of its pieces. */
+  private views(): [View, string, number | null][] {
+    const views: [View, string, number | null][] = [
+      ["all", t("All"), null],
+      ["favorites", t("Favorites"), this.favorites.size],
+      ["plan", t("In this plan"), this.host.building().models.length],
+      ["generic", t("Generic"), GENERIC_TYPES.length],
+      ["kenney", "Kenney", this.kenney?.length ?? null],
+      ["polyhaven", "Poly Haven", this.polyHaven?.length ?? null],
+    ];
+    const groups = new Map<string, number>();
+    for (const pack of this.library?.packs ?? []) {
+      const group = groupOf(pack);
+      groups.set(group, (groups.get(group) ?? 0) + pack.items.length);
+    }
+    for (const [group, count] of [...groups].sort(([a], [b]) => a.localeCompare(b)))
+      views.push([`lib:${group}`, group, count]);
+    const library = this.library;
+    if (!library || library.source.canAdd || library.packs.length > 0)
+      views.push(["packages", t("Packages"), library?.packs.length ?? null]);
+    return views;
   }
 
-  private matches(...texts: string[]): boolean {
-    const query = this.query.trim().toLowerCase();
-    return !query || texts.some((text) => text.toLowerCase().includes(query));
-  }
-
-  // ----- The tabs -----
-
-  private renderGeneric(body: HTMLElement): void {
-    // The search finds a piece by its name in the language of the app, and in English.
-    const shown = GENERIC_TYPES.filter((type) =>
-      this.matches(
-        t(type.name),
-        type.name,
-        t(CATEGORY_NAMES[type.category]),
-        CATEGORY_NAMES[type.category],
-      ),
-    );
-    bySection(body, shown, (cards, type) => {
-      const template = newFurniture({ kind: "generic", type: type.type }, { x: 0, y: 0 });
-      card(
-        cards,
-        t(type.name),
-        `${size(type.width)} × ${size(type.depth)}`,
-        symbolPicture(template),
-        () => this.host.place(template),
+  /** Loads the lists that the views need: the kit and the library at once, Poly Haven on demand. */
+  private startLoads(): void {
+    if (!this.kenney) this.load("kenney", loadKenneyCatalog, (items) => (this.kenney = items));
+    if (!this.library)
+      this.load(
+        "library",
+        async () => {
+          const source = currentLibrary();
+          return { source, packs: await source.list() };
+        },
+        (library) => (this.library = library),
       );
-    });
+    // The app asks polyhaven.com only when the user opens its view, or has a favorite of it.
+    const wantsPolyHaven =
+      this.view === "polyhaven" ||
+      (this.view === "favorites" &&
+        [...this.favorites].some((key) => key.startsWith("polyhaven:")));
+    if (!this.polyHaven && wantsPolyHaven)
+      this.load("polyhaven", listFurniture, (items) => (this.polyHaven = items));
   }
 
   /**
-   * Loads the list of a tab once. After an error, the list loads again only when the user opens
-   * the tab again, so that a failed request does not repeat without end.
+   * Loads a list once. After an error, the list loads again only when the catalog opens again,
+   * so that a failed request does not repeat without end.
    */
-  private loadList<T>(
-    tab: Tab,
-    body: HTMLElement,
-    text: string,
+  private load<T>(
+    name: "kenney" | "polyhaven" | "library",
     load: () => Promise<T>,
     done: (items: T) => void,
   ): void {
-    if (!this.error) note(body, text);
-    if (this.loading.has(tab) || this.error) return;
-    this.loading.add(tab);
-    load()
+    if (this.loading.has(name) || this.loadErrors.has(name)) return;
+    this.loading.add(name);
+    let promise: Promise<T>;
+    try {
+      promise = load();
+    } catch (error) {
+      promise = Promise.reject(error);
+    }
+    promise
       .then((items) => {
-        this.loading.delete(tab);
+        this.loading.delete(name);
         done(items);
         this.render();
       })
       .catch((error: unknown) => {
-        this.loading.delete(tab);
-        this.fail(error);
+        this.loading.delete(name);
+        this.loadErrors.set(name, errorText(error));
+        this.render();
       });
   }
 
-  private renderKenney(body: HTMLElement): void {
-    if (!this.kenney) {
-      this.loadList(
-        "kenney",
-        body,
-        t("Loading the Kenney kit…"),
-        loadKenneyCatalog,
-        (items) => (this.kenney = items),
-      );
-      return;
-    }
-    const shown = this.kenney.filter((item) =>
-      this.matches(item.name, t(CATEGORY_NAMES[item.category]), CATEGORY_NAMES[item.category]),
-    );
-    bySection(body, shown, (cards, item) => {
-      card(
-        cards,
-        item.name,
-        `${size(item.size.x)} × ${size(item.size.y)}`,
-        item.thumbnail ? image(`./models/kenney/${item.thumbnail}`) : symbolPicture(null),
-        () => {
-          // The plan uses one model for each file of the kit, so the pieces share it.
-          const existing = this.host
-            .building()
-            .models.find((m) => m.origin === "kenney" && m.ref === item.file);
-          const model = existing ?? kenneyModel(item);
-          this.host.addModel(model);
-          const piece = newFurniture({ kind: "model", modelId: model.id }, { x: 0, y: 0 }, model);
-          piece.elevation = hangingHeight(item.name, model.size.z);
-          this.host.place(piece, model);
-        },
-      );
-    });
-    note(body, t("Kenney Furniture Kit, CC0 1.0 (kenney.nl)."));
+  private renderBody(keepScroll: boolean): void {
+    const body = this.body;
+    if (!body) return;
+    const scroll = body.scrollTop;
+    body.replaceChildren();
+    const view = this.view;
+    if (view === "plan") this.renderPlan(body);
+    else if (view === "packages") this.renderPackages(body);
+    else this.renderPieces(body);
+    if (this.error) note(body, this.error, true);
+    if (keepScroll) body.scrollTop = scroll;
   }
 
-  private renderPolyHaven(body: HTMLElement): void {
-    if (!this.polyHaven) {
-      this.loadList(
-        "polyhaven",
+  private matches(...texts: string[]): boolean {
+    const words = fold(this.query).split(/\s+/).filter(Boolean);
+    if (words.length === 0) return true;
+    const text = fold(texts.join(" "));
+    return words.every((word) => text.includes(word));
+  }
+
+  // ----- The pieces -----
+
+  /** The pieces of a source, or null while its list loads. */
+  private entries(source: Source): Entry[] | null {
+    if (source === "generic") return this.genericEntries();
+    if (source === "kenney") return this.kenney && this.kenneyEntries(this.kenney);
+    if (source === "polyhaven") return this.polyHaven && this.polyHavenEntries(this.polyHaven);
+    if (!this.library) return null;
+    const group = source.slice(4);
+    return this.libraryEntries(
+      this.library.source,
+      this.library.packs.filter((pack) => groupOf(pack) === group),
+    );
+  }
+
+  private renderPieces(body: HTMLElement): void {
+    const view = this.view as "all" | "favorites" | Source;
+    const sources: Source[] =
+      view === "all" || view === "favorites"
+        ? [
+            "generic",
+            "kenney",
+            ...[...new Set((this.library?.packs ?? []).map(groupOf))].map(
+              (group) => `lib:${group}` as const,
+            ),
+            "polyhaven",
+          ]
+        : [view];
+    const waiting: string[] = [];
+    let entries: Entry[] = [];
+    for (const source of sources) {
+      const list = this.entries(source);
+      if (list) entries.push(...list);
+      else if (source === "kenney" && !this.loadErrors.has("kenney"))
+        waiting.push(t("Loading the Kenney kit…"));
+      else if (source === "polyhaven" && this.loading.has("polyhaven"))
+        waiting.push(
+          t("Loading the furniture of Poly Haven… The app asks polyhaven.com for the list."),
+        );
+    }
+    if (!this.library && !this.loadErrors.has("library") && view !== "generic")
+      waiting.push(t("Loading the library…"));
+    if (view === "favorites") {
+      entries = entries.filter((entry) => this.favorites.has(entry.key));
+      if (this.favorites.size === 0)
+        note(body, t("No favorites yet. The star on a card adds the piece to the favorites."));
+    }
+    const shown = entries.filter((entry) =>
+      this.matches(
+        entry.name,
+        entry.source,
+        t(CATEGORY_NAMES[entry.category]),
+        CATEGORY_NAMES[entry.category],
+        ...entry.terms,
+      ),
+    );
+    for (const text of waiting) note(body, text);
+    if (
+      shown.length > 0 ||
+      (waiting.length === 0 && this.favorites.size > 0) ||
+      view !== "favorites"
+    )
+      this.sections(body, shown, waiting.length > 0, entries.length);
+
+    const errors: string[] = [];
+    if (view === "all" || view === "favorites") errors.push(...this.loadErrors.values());
+    else if (view === "kenney" || view === "polyhaven") {
+      const error = this.loadErrors.get(view);
+      if (error) errors.push(error);
+    } else if (view.startsWith("lib:")) {
+      const error = this.loadErrors.get("library");
+      if (error) errors.push(error);
+    }
+    for (const error of errors) note(body, error, true);
+
+    if (view === "kenney") note(body, t("Kenney Furniture Kit, CC0 1.0 (kenney.nl)."));
+    if (view === "polyhaven" && this.polyHaven)
+      note(
         body,
-        t("Loading the furniture of Poly Haven… The app asks polyhaven.com for the list."),
-        listFurniture,
-        (items) => (this.polyHaven = items),
+        t(
+          "Realistic models from polyhaven.com, CC0 1.0. A click downloads the model with 1k textures (a few MB). The plan file then contains it.",
+        ),
       );
+    if (view === "all" && !this.polyHaven)
+      note(
+        body,
+        t(
+          "Poly Haven shows here after you open its list, because the app then asks polyhaven.com.",
+        ),
+      );
+    const credit = view.startsWith("lib:") ? this.libraryCredit(view.slice(4)) : null;
+    if (credit) note(body, credit);
+  }
+
+  /** The licenses of a group of packages, if all its pieces have the same one. */
+  private libraryCredit(group: string): string | null {
+    const items = (this.library?.packs ?? [])
+      .filter((pack) => groupOf(pack) === group)
+      .flatMap((pack) => pack.items);
+    const licenses = new Set(items.map((item) => item.license).filter(Boolean));
+    return licenses.size === 1 ? [...licenses][0] : null;
+  }
+
+  /**
+   * Shows the pieces in one section for each category, in the order of `CATEGORY_NAMES`. A view
+   * with many pieces shows its sections folded, except while the user searches.
+   */
+  private sections(body: HTMLElement, entries: Entry[], loading: boolean, total: number): void {
+    if (entries.length === 0) {
+      if (!loading) note(body, t("Nothing matches the search."));
       return;
     }
-    const shown = this.polyHaven.filter((item) =>
-      this.matches(
-        item.name,
-        t(CATEGORY_NAMES[item.category]),
-        CATEGORY_NAMES[item.category],
-        ...item.categories,
-      ),
-    );
-    bySection(body, shown, (cards, item) => {
-      const element = card(
-        cards,
-        item.name,
-        "CC0",
-        image(item.thumbnail),
-        () => void this.downloadPolyHaven(item),
-      );
-      element.dataset.id = item.id;
-      if (this.busy.has(item.id)) element.classList.add("busy");
+    const searching = this.query.trim() !== "";
+    const withSource = this.view === "all" || this.view === "favorites";
+    for (const category of Object.keys(CATEGORY_NAMES) as Category[]) {
+      const inCategory = entries.filter((entry) => entry.category === category);
+      if (inCategory.length === 0) continue;
+      const key = `${this.view}|${category}`;
+      const open = searching ? true : (this.folds.get(key) ?? total <= FOLD_FROM);
+      const head = document.createElement("button");
+      head.type = "button";
+      head.className = "section";
+      head.setAttribute("aria-expanded", String(open));
+      head.innerHTML = icon("chevron");
+      const name = document.createElement("span");
+      name.textContent = t(CATEGORY_NAMES[category]);
+      const count = document.createElement("small");
+      count.textContent = String(inCategory.length);
+      head.append(name, count);
+      head.disabled = searching;
+      head.addEventListener("click", () => {
+        this.folds.set(key, !open);
+        this.renderBody(true);
+      });
+      body.append(head);
+      if (!open) continue;
+      const cards = document.createElement("div");
+      cards.className = "cards";
+      body.append(cards);
+      const all = this.expanded.has(key);
+      for (const entry of all ? inCategory : inCategory.slice(0, PAGE))
+        this.card(cards, entry, withSource);
+      if (!all && inCategory.length > PAGE) {
+        const more = button(
+          t("Show all {count}", { count: inCategory.length }),
+          () => {
+            this.expanded.add(key);
+            this.renderBody(true);
+          },
+          { kind: "quiet" },
+        );
+        more.classList.add("more");
+        body.append(more);
+      }
+    }
+  }
+
+  private card(cards: HTMLElement, entry: Entry, withSource: boolean): void {
+    const element = document.createElement("div");
+    element.className = "card";
+    if (entry.busy) {
+      element.dataset.id = entry.busy;
+      if (this.busy.has(entry.busy)) element.classList.add("busy");
+    }
+    const pick = document.createElement("button");
+    pick.type = "button";
+    pick.className = "pick";
+    pick.title = [entry.name, entry.source].join("\n");
+    const thumb = document.createElement("span");
+    thumb.className = "thumb";
+    thumb.append(entry.picture());
+    const label = document.createElement("span");
+    label.className = "name";
+    label.textContent = entry.name;
+    const small = document.createElement("small");
+    small.textContent = [entry.size, withSource ? entry.source : ""].filter(Boolean).join(" · ");
+    pick.append(thumb, label, small);
+    pick.addEventListener("click", () => entry.place());
+
+    const favorite = this.favorites.has(entry.key);
+    const star = document.createElement("button");
+    star.type = "button";
+    star.className = "star";
+    star.classList.toggle("on", favorite);
+    star.innerHTML = icon("star");
+    star.title = favorite ? t("Remove from the favorites") : t("Add to the favorites");
+    star.setAttribute("aria-label", `${star.title}: ${entry.name}`);
+    star.setAttribute("aria-pressed", String(favorite));
+    star.addEventListener("click", () => {
+      if (this.favorites.has(entry.key)) this.favorites.delete(entry.key);
+      else this.favorites.add(entry.key);
+      writeFavorites(this.favorites);
+      // The count in the side list changes too.
+      this.render();
     });
-    note(
-      body,
-      t(
-        "Realistic models from polyhaven.com, CC0 1.0. A click downloads the model with 1k textures (a few MB). The plan file then contains it.",
-      ),
-    );
+    element.append(pick, star);
+    cards.append(element);
+  }
+
+  private genericEntries(): Entry[] {
+    // The search finds a piece by its name in the language of the app, and in English.
+    return GENERIC_TYPES.map((type) => {
+      const template = newFurniture({ kind: "generic", type: type.type }, { x: 0, y: 0 });
+      return {
+        key: `generic:${type.type}`,
+        name: t(type.name),
+        category: type.category,
+        source: t("Generic"),
+        size: `${size(type.width)} × ${size(type.depth)}`,
+        terms: [type.name],
+        picture: () => symbolPicture(template),
+        place: () =>
+          this.host.place(newFurniture({ kind: "generic", type: type.type }, { x: 0, y: 0 })),
+      };
+    });
+  }
+
+  private kenneyEntries(items: KenneyItem[]): Entry[] {
+    return items.map((item) => ({
+      key: `kenney:${item.file}`,
+      name: item.name,
+      category: item.category,
+      source: "Kenney",
+      size: `${size(item.size.x)} × ${size(item.size.y)}`,
+      terms: [],
+      picture: () => (item.thumbnail ? image(kenneyUrl(item.thumbnail)) : symbolPicture(null)),
+      place: () => {
+        // The plan uses one model for each file of the kit, so the pieces share it.
+        const existing = this.host
+          .building()
+          .models.find((m) => m.origin === "kenney" && m.ref === item.file);
+        const model = existing ?? kenneyModel(item);
+        this.host.addModel(model);
+        const piece = newFurniture({ kind: "model", modelId: model.id }, { x: 0, y: 0 }, model);
+        piece.elevation = hangingHeight(item.name, model.size.z);
+        this.host.place(piece, model);
+      },
+    }));
+  }
+
+  private polyHavenEntries(items: PolyHavenItem[]): Entry[] {
+    return items.map((item) => ({
+      key: `polyhaven:${item.id}`,
+      name: item.name,
+      category: item.category,
+      source: "Poly Haven",
+      size: item.size.x > 0 && item.size.y > 0 ? `${size(item.size.x)} × ${size(item.size.y)}` : "",
+      terms: item.categories,
+      picture: () => image(item.thumbnail),
+      place: () => void this.downloadPolyHaven(item),
+      busy: item.id,
+    }));
+  }
+
+  private libraryEntries(source: Library, packs: LibraryPack[]): Entry[] {
+    return packs.flatMap((pack) => {
+      const group = groupOf(pack);
+      return pack.items.map((item) => ({
+        key: `library:${item.id}`,
+        name: item.name,
+        category: item.category in CATEGORY_NAMES ? item.category : "other",
+        source: group,
+        size: `${size(item.size.x)} × ${size(item.size.y)}`,
+        terms: [pack.name],
+        picture: () => {
+          if (!item.thumbnail) return symbolPicture(null);
+          const picture = image(item.thumbnail);
+          picture.addEventListener("error", () => picture.replaceWith(symbolPicture(null)), {
+            once: true,
+          });
+          return picture;
+        },
+        place: () => void this.placeFromLibrary(source, item),
+        busy: item.id,
+      }));
+    });
   }
 
   private async downloadPolyHaven(item: PolyHavenItem): Promise<void> {
@@ -326,37 +646,65 @@ export class Catalog {
     }
   }
 
+  // ----- The models of the plan -----
+
   private renderPlan(body: HTMLElement): void {
     const actions = document.createElement("div");
     actions.className = "actions";
-    const button = document.createElement("button");
-    button.className = "primary";
-    button.innerHTML = icon("upload");
-    button.append(t("Import a model (.glb, .gltf)"));
-    button.addEventListener("click", () => void this.importFile());
-    actions.append(button);
+    actions.append(
+      button(t("Import a model (.glb, .gltf)"), () => void this.importFile(), {
+        icon: "upload",
+        title: t("A model only for this plan. The packages put furniture into all plans."),
+      }),
+    );
     body.append(actions);
 
     const models = this.host.building().models.filter((m) => this.matches(m.name, m.origin));
-    if (models.length === 0) {
+    if (this.host.building().models.length === 0) {
       note(
         body,
-        t("The plan has no models yet. Import a model, or use one from Kenney or Poly Haven."),
+        t("The plan has no models yet. A model comes here when you place it, or import it."),
       );
       return;
     }
-    const cards = section(body, t("Models in this plan"));
+    if (models.length === 0) {
+      note(body, t("Nothing matches the search."));
+      return;
+    }
+    const cards = document.createElement("div");
+    cards.className = "cards";
+    body.append(cards);
+    const pictures = new Map(
+      (this.library?.packs ?? []).flatMap((pack) =>
+        pack.items.map((item) => [item.id, item.thumbnail] as const),
+      ),
+    );
     for (const model of models) {
-      const origin = { import: t("Imported"), kenney: "Kenney", polyhaven: "Poly Haven" }[
-        model.origin
-      ];
-      card(cards, model.name, origin, symbolPicture(null), () =>
-        this.host.place(
-          newFurniture({ kind: "model", modelId: model.id }, { x: 0, y: 0 }, model),
-          model,
-        ),
+      const origin = model.library
+        ? t("Library")
+        : { import: t("Imported"), kenney: "Kenney", polyhaven: "Poly Haven" }[model.origin];
+      const thumbnail = model.library ? pictures.get(model.library) : undefined;
+      this.card(
+        cards,
+        {
+          key: `plan:${model.id}`,
+          name: model.name,
+          category: "other",
+          source: origin,
+          size: `${size(model.size.x)} × ${size(model.size.y)}`,
+          terms: [],
+          picture: () => (thumbnail ? image(thumbnail) : symbolPicture(null)),
+          place: () =>
+            this.host.place(
+              newFurniture({ kind: "model", modelId: model.id }, { x: 0, y: 0 }, model),
+              model,
+            ),
+        },
+        true,
       );
     }
+    // A model of the plan is not a favorite: the favorites are for all plans.
+    for (const star of cards.querySelectorAll(".star")) star.remove();
   }
 
   private async importFile(): Promise<void> {
@@ -379,20 +727,12 @@ export class Catalog {
     }
   }
 
-  // ----- The library -----
+  // ----- The packages of the library -----
 
-  private renderLibrary(body: HTMLElement): void {
+  private renderPackages(body: HTMLElement): void {
     if (!this.library) {
-      this.loadList(
-        "library",
-        body,
-        t("Loading the library…"),
-        async () => {
-          const source = currentLibrary();
-          return { source, packs: await source.list() };
-        },
-        (library) => (this.library = library),
-      );
+      const error = this.loadErrors.get("library");
+      note(body, error ?? t("Loading the library…"), Boolean(error));
       return;
     }
     const { source, packs } = this.library;
@@ -421,45 +761,14 @@ export class Catalog {
           ? t("The library is on the server. Its furniture is ready in each of your plans.")
           : t("Log in to add your own furniture."),
     );
-
-    const pieces = packs.flatMap((pack) =>
-      pack.items
-        .filter((item) =>
-          this.matches(
-            item.name,
-            pack.name,
-            t(CATEGORY_NAMES[item.category] ?? "Other"),
-            CATEGORY_NAMES[item.category] ?? "Other",
-          ),
-        )
-        .map((item) => ({ ...item, pack })),
-    );
-    if (packs.length > 0) {
-      bySection(body, pieces, (cards, item) => {
-        const picture = item.thumbnail ? image(item.thumbnail) : symbolPicture(null);
-        if (picture instanceof HTMLImageElement)
-          picture.addEventListener("error", () => picture.replaceWith(symbolPicture(null)), {
-            once: true,
-          });
-        const element = card(
-          cards,
-          item.name,
-          `${size(item.size.x)} × ${size(item.size.y)}`,
-          picture,
-          () => void this.placeFromLibrary(source, item),
-        );
-        element.dataset.id = item.id;
-        if (this.busy.has(item.id)) element.classList.add("busy");
-      });
-    }
-
     if (packs.length === 0) {
       note(body, t("The library has no furniture yet."));
       return;
     }
-    const list = section(body, t("Packages"));
+    const list = document.createElement("div");
     list.className = "packages";
-    for (const pack of packs) {
+    body.append(list);
+    for (const pack of packs.filter((pack) => this.matches(pack.name, groupOf(pack)))) {
       const row = document.createElement("div");
       row.className = "package";
       const label = document.createElement("span");
@@ -524,6 +833,11 @@ export class Catalog {
         }),
       );
       this.library = null;
+      // The catalog shows the pieces of the new package.
+      this.view = `lib:${packageGroup(
+        draft.name,
+        items.map((item) => item.credit),
+      )}`;
       this.render();
     } catch (error) {
       this.fail(error);
@@ -603,6 +917,26 @@ export class Catalog {
   }
 }
 
+function readFavorites(): Set<string> {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(FAVORITES_KEY) ?? "[]");
+    return new Set(Array.isArray(stored) ? stored.filter((key) => typeof key === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeFavorites(favorites: Set<string>): void {
+  try {
+    localStorage.setItem(FAVORITES_KEY, JSON.stringify([...favorites]));
+  } catch {
+    // Without the storage, the favorites stay until the page closes.
+  }
+}
+
+/** A text for the search: small letters, without accents ("Älvdalen" finds "alvdalen"). */
+const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
 // ----- Small parts -----
 
 /**
@@ -668,64 +1002,11 @@ function hangingHeight(name: string, height: number): number {
 
 const size = (meters: number) => `${Math.round(meters * 100)}`;
 
-/**
- * Shows the items in one section for each category, in the order of `CATEGORY_NAMES`. The items
- * of a category keep their order.
- */
-function bySection<T extends { category: Category }>(
-  body: HTMLElement,
-  items: T[],
-  fill: (cards: HTMLElement, item: T) => void,
-): void {
-  if (items.length === 0) {
-    note(body, t("Nothing matches the search."));
-    return;
-  }
-  for (const category of Object.keys(CATEGORY_NAMES) as Category[]) {
-    const inCategory = items.filter((item) => item.category === category);
-    if (inCategory.length === 0) continue;
-    const cards = section(body, t(CATEGORY_NAMES[category]));
-    for (const item of inCategory) fill(cards, item);
-  }
-}
-
-function section(body: HTMLElement, title: string): HTMLElement {
-  const heading = document.createElement("h3");
-  heading.textContent = title;
-  const cards = document.createElement("div");
-  cards.className = "cards";
-  body.append(heading, cards);
-  return cards;
-}
-
 function note(body: HTMLElement, text: string, error = false): void {
   const element = document.createElement("p");
   element.className = error ? "note error" : "note";
   element.textContent = text;
   body.append(element);
-}
-
-function card(
-  cards: HTMLElement,
-  name: string,
-  detail: string,
-  picture: HTMLElement | SVGElement,
-  action: () => void,
-): HTMLButtonElement {
-  const element = document.createElement("button");
-  element.className = "card";
-  element.title = name;
-  const thumb = document.createElement("span");
-  thumb.className = "thumb";
-  thumb.append(picture);
-  const label = document.createElement("span");
-  label.textContent = name;
-  const small = document.createElement("small");
-  small.textContent = detail;
-  element.append(thumb, label, small);
-  element.addEventListener("click", action);
-  cards.append(element);
-  return element;
 }
 
 function image(url: string): HTMLImageElement {

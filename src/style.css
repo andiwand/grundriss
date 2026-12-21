@@ -2126,17 +2126,17 @@ body.compact .story-chip {
   stroke-dasharray: 4 3;
 }
 
-/* The furniture catalog: a drawer at the left of the 2D editor. */
+/* The furniture catalog: a large panel over the views and the panel, with the sources at its
+   side. Larger, it covers all of them. */
 
 .catalog {
-  position: absolute;
-  top: 60px;
-  left: 12px;
-  bottom: 12px;
-  z-index: 3;
+  grid-area: 1 / 2 / 2 / 5;
+  justify-self: start;
+  z-index: 6;
   display: flex;
   flex-direction: column;
-  width: min(340px, calc(100% - 24px));
+  min-height: 0;
+  width: min(860px, 100%);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
@@ -2144,56 +2144,113 @@ body.compact .story-chip {
   overflow: hidden;
 }
 
+.catalog.wide {
+  justify-self: stretch;
+  width: auto;
+}
+
+/* One view at a time: the catalog covers it, and the sheet of the panel. */
+body.compact .catalog {
+  position: absolute;
+  inset: 0 0 var(--sheet-height, 72px);
+  z-index: 25;
+  width: auto;
+  border: none;
+  border-radius: 0;
+}
+
 .catalog header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 10px 10px 6px 14px;
+  gap: 8px;
+  padding: 10px 10px 8px 14px;
   font-weight: 600;
 }
 
-.catalog .tabs {
-  display: flex;
-  gap: 2px;
-  margin: 0 10px;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--surface-2);
-}
-
-.catalog .tabs button {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 26px;
-  padding: 0 4px;
-  border: none;
-  background: transparent;
-  color: var(--ink-2);
-  font-size: 12px;
-}
-
-.catalog .tabs button.active {
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: var(--shadow-sm);
-}
-
 .catalog .search {
-  margin: 8px 10px;
+  flex: 1;
+  min-width: 0;
+  margin-left: 8px;
 }
 
 .catalog .search input {
   width: 100%;
 }
 
-.catalog .body {
+.catalog .main {
+  display: flex;
   flex: 1;
-  overflow-y: auto;
-  padding: 0 10px 10px;
+  min-height: 0;
 }
 
-.catalog h3 {
-  margin: 10px 2px 6px;
+.catalog .sources {
+  display: flex;
+  flex: 0 0 168px;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0 8px 10px 10px;
+  overflow-y: auto;
+}
+
+.catalog .sources hr {
+  width: 100%;
+  margin: 6px 0;
+  border: none;
+  border-top: 1px solid var(--line);
+}
+
+.catalog .sources button {
+  justify-content: space-between;
+  flex: none;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border: none;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.catalog .sources button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.catalog .sources button small {
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.catalog .sources button:hover {
+  background: var(--surface-2);
+}
+
+.catalog .sources button.active {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.catalog .body {
+  flex: 1;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0 12px 12px 4px;
+}
+
+/* The heading of a category: a button that folds the cards. */
+.catalog .body .section {
+  justify-content: flex-start;
+  gap: 6px;
+  width: 100%;
+  height: 30px;
+  margin-top: 6px;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -2201,16 +2258,43 @@ body.compact .story-chip {
   color: var(--ink-3);
 }
 
+.catalog .body .section:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.catalog .body .section .icon {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.15s;
+}
+
+.catalog .body .section[aria-expanded="false"] .icon {
+  transform: rotate(-90deg);
+}
+
+.catalog .body .section small {
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
 .catalog .cards {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 8px;
 }
 
 .catalog .card {
+  position: relative;
+  min-width: 0;
+}
+
+.catalog .card .pick {
   flex-direction: column;
-  height: auto;
-  padding: 6px 4px;
+  justify-content: flex-start;
+  width: 100%;
+  height: 100%;
+  padding: 6px 6px 8px;
   gap: 4px;
   font-size: 11px;
   font-weight: 500;
@@ -2218,6 +2302,14 @@ body.compact .story-chip {
   white-space: normal;
   text-align: center;
   background: var(--surface);
+}
+
+.catalog .card .name {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 
 .catalog .card .thumb {
@@ -2256,9 +2348,54 @@ body.compact .story-chip {
   font-weight: 400;
 }
 
+/* The star of a favorite: on the picture, shown on hover, and always for a favorite. */
+.catalog .card .star {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  color: var(--ink-3);
+  opacity: 0;
+}
+
+.catalog .card .star .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.catalog .card:hover .star,
+.catalog .card .star:focus-visible,
+.catalog .card .star.on {
+  opacity: 1;
+}
+
+.catalog .card .star.on {
+  color: #f59f00;
+}
+
+.catalog .card .star.on .icon {
+  fill: currentColor;
+}
+
+@media (hover: none) {
+  .catalog .card .star {
+    opacity: 1;
+  }
+}
+
 .catalog .card.busy {
   opacity: 0.6;
   pointer-events: none;
+}
+
+.catalog .more {
+  margin: 6px 0 0;
 }
 
 .catalog .note {
@@ -2276,13 +2413,14 @@ body.compact .story-chip {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  margin-top: 4px;
+  margin-top: 8px;
 }
 
 .catalog .packages {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  margin-top: 8px;
 }
 
 .catalog .package {
@@ -2310,6 +2448,58 @@ body.compact .story-chip {
 
 .catalog .package small {
   color: var(--ink-3);
+}
+
+/* On a narrow screen, the sources are a row above the cards, and the row wraps. */
+@media (max-width: 640px) {
+  .catalog header > span {
+    display: none;
+  }
+
+  .catalog .search {
+    margin-left: 0;
+  }
+
+  .catalog .main {
+    flex-direction: column;
+  }
+
+  .catalog .sources {
+    flex: none;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px;
+    max-height: 34%;
+    padding: 0 10px 8px;
+  }
+
+  .catalog .sources hr {
+    display: none;
+  }
+
+  .catalog .sources button {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 14px;
+    background: var(--surface-2);
+  }
+
+  .catalog .sources button.active {
+    background: var(--ink);
+    color: var(--surface);
+  }
+
+  .catalog .sources button.active small {
+    color: inherit;
+  }
+
+  .catalog .body {
+    padding: 0 10px 10px;
+  }
+
+  .catalog .cards {
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  }
 }
 
 /* Doors and windows that the recognition suggests. */

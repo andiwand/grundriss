@@ -305,9 +305,24 @@ export const APP: Record<string, string> = {
   "Downloaded {name}. Click on the plan to place it.":
     "{name} heruntergeladen. Klicken Sie in den Plan, um es zu platzieren.",
   "Import a model (.glb, .gltf)": "Modell importieren (.glb, .gltf)",
-  "The plan has no models yet. Import a model, or use one from Kenney or Poly Haven.":
-    "Der Plan hat noch keine Modelle. Importieren Sie ein Modell, oder verwenden Sie eines von Kenney oder Poly Haven.",
-  "Models in this plan": "Modelle in diesem Plan",
+  "The plan has no models yet. A model comes here when you place it, or import it.":
+    "Der Plan hat noch keine Modelle. Ein Modell kommt hierher, wenn Sie es platzieren oder importieren.",
+  "A model only for this plan. The packages put furniture into all plans.":
+    "Ein Modell nur für diesen Plan. Die Pakete stellen Möbel in alle Pläne.",
+  All: "Alle",
+  Favorites: "Favoriten",
+  "In this plan": "In diesem Plan",
+  Larger: "Größer",
+  Smaller: "Kleiner",
+  "No favorites yet. The star on a card adds the piece to the favorites.":
+    "Noch keine Favoriten. Der Stern auf einer Karte fügt das Möbel zu den Favoriten hinzu.",
+  "Poly Haven shows here after you open its list, because the app then asks polyhaven.com.":
+    "Poly Haven erscheint hier, nachdem Sie seine Liste geöffnet haben, denn die App fragt dann bei polyhaven.com an.",
+  "Show all {count}": "Alle {count} zeigen",
+  "Add to the favorites": "Zu den Favoriten hinzufügen",
+  "Remove from the favorites": "Aus den Favoriten entfernen",
+  "The app cannot load the Kenney kit ({reason}).":
+    "Die App kann das Kenney-Set nicht laden ({reason}).",
   "Reading {name}…": "{name} wird gelesen…",
   "Imported {name}. Click on the plan to place it.":
     "{name} importiert. Klicken Sie in den Plan, um es zu platzieren.",
