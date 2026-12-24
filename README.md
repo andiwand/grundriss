@@ -482,7 +482,8 @@ north direction. To fit the map to the plan, click **Move the map** in the Locat
 and Shift+drag to turn it around the place (this changes North). Esc or **Done** ends it. The
 **Plan point x** and **y** of the location are the point of the plan at its latitude and
 longitude, so you can also type them. The browser loads
-the map only while it shows, because each request sends the place to the map server.
+the map only while it shows, because each request sends the place and the address of the app
+(without the path) to the map server.
 
 From the stored year, the app calculates:
 

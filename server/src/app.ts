@@ -187,7 +187,9 @@ export function createHandler(store: Store, config: Config) {
   };
 
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    res.setHeader("Referrer-Policy", "no-referrer");
+    // Other servers get only the origin, never the path: a path can hold the token of a link. The
+    // tile server of OpenStreetMap refuses a request without a referrer.
+    res.setHeader("Referrer-Policy", "strict-origin");
     res.setHeader("X-Content-Type-Options", "nosniff");
     try {
       const url = new URL(req.url ?? "/", "http://server");

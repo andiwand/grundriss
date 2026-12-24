@@ -119,7 +119,7 @@ describe("the paths of the server", () => {
     const page = await admin.fetch("/app/");
     expect(page.status).toBe(200);
     expect(await page.text()).toContain("Grundriss");
-    expect(page.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(page.headers.get("referrer-policy")).toBe("strict-origin");
     expect((await admin.fetch("/app")).headers.get("location")).toBe("/app/");
     // The address of a plan is the page of the app; the page sets the base of its files.
     expect(await (await admin.fetch("/app/plans/abc")).text()).toContain("Grundriss");

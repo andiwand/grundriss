@@ -4,6 +4,10 @@ The changes that a user notices.
 
 ## Unreleased
 
+- Fix: the map of OpenStreetMap did not load in the app of a server. The server told the browser
+  to send no referrer, and OpenStreetMap refuses such requests. The browser now sends the address
+  of the server, without the path, so the links stay secret.
+
 ## 0.9.1 – 2026-12-21
 
 - The furniture catalog is larger, and **Larger** makes it cover the views. A list at its side
